@@ -115,6 +115,7 @@ def _relatorio(p: Params, verifs: list[assembly.Verificacao],
     total, (x, y, z), itens = assembly.massa_e_cg(p, calcos)
     g = wheel.verificar_oring(p)
     rpm = wheel.rpm_sob_carga(p)
+    criterio_tensao = "limite médio do motor" if p.competicao else "vref"
     falhas = [v for v in verifs if not v.ok]
     faixa = [
         f"> **NÃO IMPRIMIR** — {len(falhas)} verificação(ões) falharam: "
@@ -158,7 +159,8 @@ def _relatorio(p: Params, verifs: list[assembly.Verificacao],
         f"| Roda (diâmetro com O-ring) | {p.roda_od:.1f} mm |",
         f"| O-ring | {g.id:.0f} × {g.cs:.1f} mm, fundo do canal ⌀{g.fundo_d:.2f} mm |",
         f"| Velocidade estimada | {wheel.velocidade_m_s(p.roda_od, rpm):.2f} m/s "
-        f"(N20 {p.n20_rpm_6v:.0f} RPM @ 6 V, vref {p.vref} V, carga {wheel.CARGA:.0%}) |",
+        f"(N20 {p.n20_rpm_6v:.0f} RPM @ 6 V, {criterio_tensao} {p.vref} V, "
+        f"carga {wheel.CARGA:.0%}) |",
         f"| Aceleração a meia velocidade | {wheel.aceleracao_m_s2(p, total):.1f} m/s² |",
         f"| Folga mínima das rodas | {assembly.folga_minima_rodas(p, calcos):.2f} mm |",
         "| Envelope | {:.0f} × {:.0f} × {:.0f} mm |".format(*assembly.envelope(p, calcos)),

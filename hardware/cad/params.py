@@ -230,7 +230,7 @@ def _carregar_padrao(perfil: str) -> Params:
     if perfil == "competicao":
         eletronica_auxiliar = p.eletronica_massa - COMPONENTES["esp32"].massa_g
         return _carregar(TOML_COMPETICAO, replace(
-            p, competicao=True, eletronica_massa=eletronica_auxiliar))
+            p, competicao=True, eletronica_massa=eletronica_auxiliar, vref=6.0))
     return p
 
 

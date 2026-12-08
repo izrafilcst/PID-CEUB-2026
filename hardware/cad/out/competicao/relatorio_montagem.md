@@ -75,8 +75,8 @@ Distância mínima entre cada par de peças impressas, rodas e envelopes dos com
 | Lookahead (sensores → eixo) | 85 mm |
 | Roda (diâmetro com O-ring) | 40.9 mm |
 | O-ring | 34 × 3.0 mm, fundo do canal ⌀35.02 mm |
-| Velocidade estimada | 1.27 m/s (N20 600 RPM @ 6 V, vref 7.4 V, carga 80%) |
-| Aceleração a meia velocidade | 12.4 m/s² |
+| Velocidade estimada | 1.03 m/s (N20 600 RPM @ 6 V, limite médio do motor 6.0 V, carga 80%) |
+| Aceleração a meia velocidade | 10.0 m/s² |
 | Folga mínima das rodas | 0.60 mm |
 | Envelope | 178 × 157 × 81 mm |
 

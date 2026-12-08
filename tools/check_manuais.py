@@ -100,7 +100,8 @@ def _html_atualizado(nome: str, texto: str, raiz: Path) -> list[str]:
             for m in mudados]
 
 
-def _chaves_citadas(texto: str, chaves: set[str], comandos: set[str]) -> list[str]:
+def _chaves_citadas(texto: str, chaves: set[str], comandos: set[str],
+                    envs: set[str]) -> list[str]:
     """Chaves desconhecidas em "k":"…" (frames ack aceitam nome de comando)."""
     ruins: list[str] = []
     resto = texto
@@ -110,7 +111,7 @@ def _chaves_citadas(texto: str, chaves: set[str], comandos: set[str]) -> list[st
         resto = resto.replace(obj, " ", 1)
     ruins += [k for k in re.findall(r'"k"\s*:\s*"(\w+)"', resto) if k not in chaves]
     ruins += [k for k in re.findall(r"^\|\s*`(\w+)`\s*\|", texto, flags=re.M)
-              if k not in chaves]
+              if k not in chaves and k not in envs]
     return ruins
 
 
@@ -134,7 +135,7 @@ def verificar(arquivos: list[Path], raiz: Path = RAIZ) -> list[str]:
         for caminho in re.findall(r"`([\w./-]+/[\w.-]+)`", texto):
             if caminho.endswith(EXTENSOES) and not (raiz / caminho).exists():
                 problemas.append(f"{nome}: arquivo citado não existe → {caminho}")
-        for chave in _chaves_citadas(texto, chaves, comandos):
+        for chave in _chaves_citadas(texto, chaves, comandos, envs):
             problemas.append(f"{nome}: chave de configuração desconhecida → {chave}")
         for cmd in re.findall(r'\{\s*"t"\s*:\s*"(\w+)"', texto):
             if cmd not in comandos and cmd not in frames:

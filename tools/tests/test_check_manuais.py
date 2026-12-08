@@ -58,6 +58,11 @@ class TestVerificador(unittest.TestCase):
         problemas = verificar([_md("Rode `pio run -e bench_foguete -t upload`.")], RAIZ)
         self.assertTrue(any("bench_foguete" in p for p in problemas))
 
+    def test_ambiente_s3_na_tabela_passando_como_referencia(self):
+        self.assertEqual(verificar([_md("| `s3_bench_encoder` | Encoders |")], RAIZ), [])
+        problemas = verificar([_md('Envie `{"t":"set","k":"s3_bench_encoder","v":1}`.')], RAIZ)
+        self.assertTrue(any("chave de configuração desconhecida" in p for p in problemas))
+
     def test_stl_inexistente_e_acusado(self):
         problemas = verificar([_md("Imprima `turbina.stl`.")], RAIZ)
         self.assertTrue(any("turbina.stl" in p for p in problemas))

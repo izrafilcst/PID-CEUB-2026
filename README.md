@@ -10,6 +10,9 @@ referência são da DevKitC-1 N16R8. Confirme a placa real antes de energizar.
 - [Modelos para fabricação e relatório CAD](hardware/cad/out/competicao/relatorio_montagem.md)
 - [Operação, frenagem e protocolo de 30 voltas](docs/manual/OPERACAO_ESP32S3.md)
 - [Captura de uma tentativa e comparação TinyML](docs/TINYML_PISTA.md)
+- [Resultados da verificação digital](docs/avaliacao/2026-12-08-lfr-esp32s3-competicao.md)
+
+Compile a variante com `pio run -e esp32s3_n16r8`.
 
 O aceite competitivo depende dos ensaios físicos. A seção abaixo documenta a referência v2
 com ESP32 clássico, disponível pelo ambiente `esp32dev`.
@@ -65,7 +68,7 @@ pio run -e esp32dev --target upload
 pio test -e native
 ```
 
-Saída esperada: `271 test cases: 271 succeeded`
+A v2 partiu de 271 casos. Nesta branch, a suíte inclui os testes adicionais da variante S3.
 
 ---
 
