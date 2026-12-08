@@ -179,6 +179,13 @@ códigos completa está no manual do operador, seção 11.
 2. **Sim** → refazer o `cal` dos dois lados (manual do operador, seção 9) e conferir
    `einvL`/`einvR`. Até resolver, usar `mode` = 0.
 
+#### ERRO(6) — tentativa interrompida (ESP32-S3)
+
+Comece pela última fase da tentativa. Na largada, confira a marca e a posição inicial da
+barra. Durante a volta, confira contraste, leituras e tempos do ciclo. Na aproximação,
+confira o sentido e a escala dos encoders e a distância de parada. Repita o ensaio em
+velocidade menor conforme o [manual do S3](OPERACAO_ESP32S3.md).
+
 ### 3.4 Gira em círculos
 
 1. No `bench_differential`, o "reto" anda reto? **Não** → um motor invertido ou canais trocados:

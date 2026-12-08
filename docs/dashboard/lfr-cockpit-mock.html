@@ -977,10 +977,18 @@ const CFG_KEYS=[
   ['sinv','hw',0,1,true,true,1,'—','Inverte a ordem dos sensores'],
   ['chem','hw',0,1,true,true,1,'—','Bateria: 0 LiPo, 1 Li-ion'],
   ['lock','hw',0,1,true,true,1,'—','Modo competição: recusa todo comando BLE armado/correndo (regra 5.9)'],
+  ['trace','hw',0,1,true,true,1,'—','Captura uma tentativa completa no S3'],
   ['vcut','hw',5.6,7.6,false,true,0.1,'V','Tensão de corte'],
   ['vbk','hw',0.8,1.2,false,true,0.001,'—','Correção da leitura de tensão'],
   ['pprL','hw',1,10000,false,true,0.1,'—','Pulsos ×4 por volta, eixo de saída (esq.)'],
   ['pprR','hw',1,10000,false,true,0.1,'—','Pulsos ×4 por volta, eixo de saída (dir.)'],
+  ['barOfs','geom',0,30,false,true,0.5,'mm','Deslocamento do QTR à direita'],
+  ['barAdv','geom',40,140,false,true,0.5,'mm','Avanço do QTR em relação ao eixo'],
+  ['wheelMm','geom',15,80,false,true,0.1,'mm','Diâmetro efetivo da roda'],
+  ['frontMm','geom',40,220,false,true,1,'mm','Do eixo à extremidade dianteira'],
+  ['rearMm','geom',15,200,false,true,1,'mm','Do eixo à extremidade traseira'],
+  ['decMmS2','geom',100,4000,false,true,25,'mm/s²','Desaceleração medida'],
+  ['lapMax','geom',300,65000,false,true,100,'mm','Distância máxima entre marcas'],
   ['kp','pid',0,20,false,false,0.01,'fração/erro','Proporcional da malha de posição'],
   ['ki','pid',0,50,false,false,0.01,'1/s','Integral da malha de posição'],
   ['kd','pid',0,2,false,false,0.001,'s','Derivativo da malha de posição'],
@@ -999,10 +1007,10 @@ const CFG_KEYS=[
   ['lostMs','misc',50,5000,true,false,10,'ms','Linha perdida até parar'],
   ['startMs','misc',0,5000,true,false,50,'ms','Atraso entre o start e a partida'],
 ];
-const CFG_GROUPS={hw:'HARDWARE — SÓ COM O CARRO PARADO',pid:'MALHA DE POSIÇÃO',vel:'MALHA DE VELOCIDADE (CASCATA)',spd:'PERFIL DE VELOCIDADE',misc:'DIVERSOS'};
-const ST_NAMES=['IDLE','CALIBRANDO','PRONTO','ARMADO','CORRENDO','ERRO'];
+const CFG_GROUPS={hw:'HARDWARE — SÓ COM O CARRO PARADO',geom:'GEOMETRIA E FRENAGEM — ESP32-S3',pid:'MALHA DE POSIÇÃO',vel:'MALHA DE VELOCIDADE (CASCATA)',spd:'PERFIL DE VELOCIDADE',misc:'DIVERSOS'};
+const ST_NAMES=['IDLE','CALIBRANDO','PRONTO','ARMADO','CORRENDO','ERRO','FINALIZADO'];
 const ERR_NAMES={0:'—',1:'LAÇO ATRASADO',2:'LINHA PERDIDA',3:'BATERIA BAIXA',4:'CALIBRAÇÃO INVÁLIDA',
-  5:'ENCODER SEM LEITURA'};
+  5:'ENCODER SEM LEITURA',6:'TENTATIVA INTERROMPIDA'};
 const PROF_NAMES=['SEGURO','TREINO','CORRIDA'];
 const ACK_ERR={range:'fora da faixa',key:'chave desconhecida',running:'não permitido com o carro andando',
   dirty:'salve ou descarte antes de trocar de perfil',store:'falha ao gravar',parse:'comando inválido',
@@ -1028,10 +1036,13 @@ function buildConfigPanel(){
   const host=document.getElementById('cfgGroups'); if(!host) return;
   Object.keys(CFG_GROUPS).forEach(g=>{
     const card=document.createElement('div'); card.className='card';
+    card.id='cfg-group-'+g;
+    if(g==='geom') card.style.display='none';
     const lbl=document.createElement('div'); lbl.className='clabel'; lbl.textContent=CFG_GROUPS[g];
     card.appendChild(lbl);
     CFG_KEYS.filter(k=>k[1]===g).forEach(([key,,min,max,isInt,lockRun,step,unit,desc])=>{
       const row=document.createElement('div'); row.className='cfg-row';
+      if(key==='trace'){ row.id='cfg-row-trace'; row.style.display='none'; }
       const txt=document.createElement('label'); txt.htmlFor='cfg-'+key;
       const k=document.createElement('div'); k.className='cfg-key'; k.textContent=key;
       const d=document.createElement('div'); d.className='cfg-desc'; d.textContent=`${desc} (${min}–${max})`;
@@ -1124,6 +1135,7 @@ function renderState(){
 
 function resetStateBadge(){
   R.st=null; R.err=0; R.lost=false;
+  showS3Settings('');
   const b=document.getElementById('stateBadge'); if(!b) return;
   b.textContent='◈ MOCKUP';
   b.classList.remove('live','run','err');
@@ -1150,10 +1162,19 @@ function hideProfConfirm(){
   R.pendingProf=null;
 }
 
+function showS3Settings(version){
+  const style=version.endsWith('-s3')?'':'none';
+  ['cfg-group-geom','cfg-row-trace'].forEach(id=>{
+    const row=document.getElementById(id);
+    if(row) row.style.display=style;
+  });
+}
+
 function onInfo(d){
   const dn=document.querySelector('.dev-name'); if(dn) dn.textContent=d.name||'LFR';
   setText('devName',d.name||'LFR');
   setText('devFirmware',d.fw||'--');
+  showS3Settings(String(d.fw||''));
   const dm=document.getElementById('devMode');
   if(dm){ dm.textContent=d.mode==='RUN'?'ROBÔ':(d.mode||'SIM'); dm.className='dv a2'; }
   if(T.kind!=='ble') wsSetStatus(d.mode||'SIM','var(--a2)');
@@ -1177,7 +1198,7 @@ function onTel(d){
 function onSta(d){
   if(typeof d.bat==='number') renderBattery(d.bat);
   if(typeof d.vb==='number'){ setText('batV',d.vb.toFixed(2)+'V'); setText('devVb',d.vb.toFixed(2)+' V'); }
-  if(typeof d.lap==='number'&&d.lap>0){ S.bestLap=d.lap; }
+  if(typeof d.lap==='number'&&d.lap>0){ S.bestLap=Math.min(S.bestLap||Infinity,d.lap); }
   if(Array.isArray(d.laps)){ S.lapTimes=d.laps.slice(0,5); renderLaps(); }
   R.err=d.err||0; renderState();
   if(typeof d.prof==='number') setProfile(d.prof);
@@ -1193,7 +1214,7 @@ function onCfg(d){
   if(d.g==='meta'){
     if(typeof d.prof==='number') setProfile(d.prof);
     setDirty(d.dirty===1);
-    if(d.fw) setText('devFirmware',d.fw);
+    if(d.fw){ setText('devFirmware',d.fw); showS3Settings(String(d.fw)); }
     return;
   }
   Object.keys(d).forEach(k=>{ if(k!=='t'&&k!=='g') setCfgValue(k,d[k]); });

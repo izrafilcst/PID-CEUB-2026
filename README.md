@@ -1,5 +1,21 @@
 # LFR ESP32 — Robô Seguidor de Linha Competitivo
 
+## Variante ESP32-S3 N16R8 para a RoboCore Pro
+
+Esta branch disponibiliza o firmware `esp32s3_n16r8`, a montagem ajustável com QTR-8A
+inteiro e deslocado para a direita e o procedimento de ensaio. A pinagem e o encaixe de
+referência são da DevKitC-1 N16R8. Confirme a placa real antes de energizar.
+
+- [Fiação e bancada S3](docs/WIRING_ESP32S3.md)
+- [Modelos para fabricação e relatório CAD](hardware/cad/out/competicao/relatorio_montagem.md)
+- [Operação, frenagem e protocolo de 30 voltas](docs/manual/OPERACAO_ESP32S3.md)
+- [Captura de uma tentativa e comparação TinyML](docs/TINYML_PISTA.md)
+
+O aceite competitivo depende dos ensaios físicos. A seção abaixo documenta a referência v2
+com ESP32 clássico, disponível pelo ambiente `esp32dev`.
+
+## Referência v2
+
 Firmware completo em C++17 para robô seguidor de linha baseado em ESP32, desenvolvido com TDD estrito (Red → Green → Refactor). Projetado para competições brasileiras (RoboCore, IronCup, Salão de Robótica).
 
 **271 testes nativos em 23 suítes • 0 warnings de `src/` • laço de controle a 500 Hz no core 1 •

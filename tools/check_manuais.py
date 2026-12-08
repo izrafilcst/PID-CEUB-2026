@@ -31,7 +31,7 @@ RAIZ = Path(__file__).resolve().parents[1]
 EXTENSOES = (".md", ".cpp", ".h", ".py", ".ini", ".csv", ".stl", ".step", ".html", ".toml",
              ".svg")
 PADRAO_ARQUIVOS = [
-    "docs/manual/*.md", "docs/manual/manual-lfr.html", "docs/WIRING.md", "README.md",
+    "docs/manual/*.md", "docs/manual/manual-lfr.html", "docs/WIRING*.md", "README.md",
 ]
 _EXTERNO = re.compile(r"""(?:\bsrc\s*=\s*["']?|<link\b[^>]*\bhref\s*=\s*["']?|@import\s+(?:url\()?\s*["']?|\burl\(\s*["']?)(?:https?:)?//""",
                       re.I)
@@ -39,7 +39,8 @@ _EXTERNO = re.compile(r"""(?:\bsrc\s*=\s*["']?|<link\b[^>]*\bhref\s*=\s*["']?|@i
 
 def chaves_firmware(raiz: Path) -> set[str]:
     fonte = (raiz / "src" / "config" / "RobotConfig.cpp").read_text(encoding="utf-8")
-    return set(re.findall(r"(?:HW_KEY|TP_KEY)\((\w+)", fonte))
+    return (set(re.findall(r"(?:HW_KEY|TP_KEY)\((\w+)", fonte)) |
+            set(re.findall(r'GEOM_KEY\("(\w+)"', fonte)))
 
 
 def comandos_firmware(raiz: Path) -> set[str]:
@@ -67,7 +68,7 @@ def codigos_erro(raiz: Path) -> dict[int, str]:
 
 def ambientes(raiz: Path) -> set[str]:
     ini = (raiz / "platformio.ini").read_text(encoding="utf-8")
-    return set(re.findall(r"\[env:(bench_\w+)\]", ini))
+    return set(re.findall(r"\[env:((?:s3_)?bench_\w+)\]", ini))
 
 
 def commit_fonte_html(texto: str) -> str | None:
@@ -119,7 +120,7 @@ def verificar(arquivos: list[Path], raiz: Path = RAIZ) -> list[str]:
     frames = frames_firmware(raiz)
     codigos = codigos_erro(raiz)
     envs = ambientes(raiz)
-    stls = {p.name for p in (raiz / "hardware" / "cad" / "out").glob("*.stl")}
+    stls = {p.name for p in (raiz / "hardware" / "cad" / "out").rglob("*.stl")}
     problemas: list[str] = []
     for arq in arquivos:
         texto = arq.read_text(encoding="utf-8")
@@ -138,7 +139,7 @@ def verificar(arquivos: list[Path], raiz: Path = RAIZ) -> list[str]:
         for cmd in re.findall(r'\{\s*"t"\s*:\s*"(\w+)"', texto):
             if cmd not in comandos and cmd not in frames:
                 problemas.append(f"{nome}: comando BLE desconhecido → {cmd}")
-        for env in re.findall(r"\b(bench_\w+)", texto):
+        for env in re.findall(r"\b((?:s3_)?bench_\w+)", texto):
             if env not in envs:
                 problemas.append(f"{nome}: ambiente PlatformIO inexistente → {env}")
         for stl in re.findall(r"\b([\w-]+\.stl)\b", texto):

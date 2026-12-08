@@ -344,6 +344,7 @@ vezes. O dashboard mostra o código e o nome em ERRO (aba SISTEMA). **Para sair:
 | 3 | BATERIA BAIXA | Não arma, ou para correndo; 3 piscadas | Tensão abaixo de `vcut` ao armar, ou por 1 s com o carro correndo | Troque por células carregadas. Confira a leitura com o multímetro e afira `vbk` (seção 10) |
 | 4 | CALIBRAÇÃO INVÁLIDA | Fim da calibração com 4 piscadas | Algum canal com faixa menor que 200 contagens; o `calres` lista os canais. Com todos os canais fracos: QTR-8A sem os pinos 3.3V BYPASS unidos | Refaça a calibração passando todos os sensores pela linha. Confira a altura do sensor e o canal no `bench_sensor_raw` |
 | 5 | ENCODER SEM LEITURA | Para no modo cascata; 5 piscadas | `mode` = 1 e uma roda com duty alto e rotação ≈ 0 por 200 ms | Confira o conector do encoder e o `bench_encoder`; refaça o `cal` (seção 9). Até resolver, use `mode` = 0 |
+| 6 | TENTATIVA INTERROMPIDA (ESP32-S3) | Freia e sinaliza 6 piscadas | Referência de partida ausente, linha ambígua além do limite, amostra atrasada ou parada fora da janela | Confira marcas, odometria e tempos do ciclo no [manual do S3](OPERACAO_ESP32S3.md) |
 
 **Respostas de erro do BLE** (campo `err` do `ack`, `src/comm/CommandHandler.cpp`):
 
