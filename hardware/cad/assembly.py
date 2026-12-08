@@ -10,8 +10,9 @@ from itertools import combinations
 from build123d import CenterOf, Part, Pos, Rot
 
 from params import Params, altura_eixo
-from parts import base, chicote, components, fixadores, motor_clamp, sensor_bar, skid, wheel
-from parts.common import caixa
+from parts import (base, chicote, components, electronics, fixadores, motor_clamp,
+                   sensor_bar, skid, wheel)
+from parts.common import caixa, cil_z
 
 TOL_VOLUME = 1e-3   # mm³ — abaixo disso é contato de face, não interferência
 FOLGA_GIRANDO = 0.5          # mm — folga mínima entre roda (com O-ring) e peça fixa
@@ -33,11 +34,15 @@ def pecas_impressas(p: Params, calcos: int = 0) -> dict[str, Part]:
         "patim E": skid.fazer(p, +1, calcos),
         "patim D": skid.fazer(p, -1, calcos),
     }
+    if p.competicao:
+        pecas["suporte DevKitC-1"] = electronics.suporte_devkit(p)
     if calcos:
         h = sensor_bar.barra_z0(p, 0)                 # topo do patim
         for lado, nome in ((+1, "calços patim E"), (-1, "calços patim D")):
-            pecas[nome] = caixa(sensor_bar.PATIM_X, sensor_bar.PATIM_Y, 0.5 * calcos,
-                                p.lookahead, lado * sensor_bar.y_patim(p), h)
+            x, y = p.lookahead, lado * sensor_bar.y_patim(p)
+            pecas[nome] = (caixa(sensor_bar.PATIM_X, sensor_bar.PATIM_Y,
+                                 0.5 * calcos, x, y, h)
+                           - cil_z(p.tol.furo_m2, 0.5 * calcos + 2.0, x, y, h - 1.0))
         pecas["calços língua"] = Pos(0, 0, p.base_topo) * sensor_bar.calco_lingua(p, calcos)
     return pecas
 
@@ -53,7 +58,7 @@ def rodas(p: Params) -> dict[str, Part]:
 
 
 def componentes(p: Params, calcos: int = 0) -> dict[str, Part]:
-    return {
+    comprados = {
         "motor E": components.motor(p, +1),
         "motor D": components.motor(p, -1),
         "suporte 2×18650": components.suporte_bateria(p),
@@ -61,8 +66,14 @@ def componentes(p: Params, calcos: int = 0) -> dict[str, Part]:
         "perfboard": components.perfboard(p),
         **fixadores.envelopes_sob_a_base(p),
         "conector do QTR-8A": components.conector_qtr(p, calcos),
-        "chicote do QTR-8A": chicote.envelope(p, sensor_bar.barra_z0(p, calcos) + p.barra_t),
+        "chicote do QTR-8A": chicote.envelope(
+            p, sensor_bar.barra_z0(p, calcos) + p.barra_t, calcos),
     }
+    if p.competicao:
+        comprados.update({"DevKitC-1": electronics.devkit(p),
+                          "antena DevKitC-1": electronics.antena_devkit(p),
+                          "fita DevKitC-1": electronics.fita_devkit(p)})
+    return comprados
 
 
 def _todas(p: Params, calcos: int) -> dict[str, Part]:
@@ -111,23 +122,23 @@ def folgas_por_par(p: Params, limite: float = 2.0,
     return sorted(folgas, key=lambda t: (t[2], t[0], t[1]))
 
 
-def folga_minima_rodas(p: Params) -> float:
+def folga_minima_rodas(p: Params, calcos: int = 0) -> float:
     """Menor distância entre uma roda (ou O-ring) e qualquer peça fixa."""
     giram = rodas(p)
-    fixas = {**pecas_impressas(p), **componentes(p)}
+    fixas = {**pecas_impressas(p, calcos), **componentes(p, calcos)}
     return min(r.distance_to(f) for r in giram.values() for f in fixas.values())
 
 
-def massa_e_cg(p: Params):
+def massa_e_cg(p: Params, calcos: int = 0):
     """(massa total em g, CG (x, y, z) em mm, [(item, g)])."""
     itens: list[tuple[str, float, tuple[float, float, float]]] = []
-    for nome, peca in {**pecas_impressas(p), **rodas(p)}.items():
+    for nome, peca in {**pecas_impressas(p, calcos), **rodas(p)}.items():
         if nome.startswith("O-ring"):
             continue  # components.massas já inclui os O-rings
         m = peca.volume * p.petg_densidade * p.preenchimento
         c = peca.center(CenterOf.MASS)
         itens.append((nome, m, (c.X, c.Y, c.Z)))
-    for nome, m, solido in components.massas(p):
+    for nome, m, solido in components.massas(p, calcos):
         c = solido.center(CenterOf.MASS)
         itens.append((nome, m, (c.X, c.Y, c.Z)))
     total = sum(m for _, m, _ in itens)
@@ -141,8 +152,8 @@ def carga_patins(p: Params) -> float:
     return x_cg / p.lookahead
 
 
-def envelope(p: Params) -> tuple[float, float, float]:
-    tudo = list(_todas(p, 0).values())
+def envelope(p: Params, calcos: int = 0) -> tuple[float, float, float]:
+    tudo = list(_todas(p, calcos).values())
     xs = [b.bounding_box() for b in tudo]
     return (max(b.max.X for b in xs) - min(b.min.X for b in xs),
             max(b.max.Y for b in xs) - min(b.min.Y for b in xs),
@@ -170,18 +181,19 @@ class Verificacao:
     ok: bool
 
 
-def verificacoes(p: Params) -> list[Verificacao]:
+def verificacoes(p: Params, calcos: int = 0) -> list[Verificacao]:
     """Critérios de aceite da spec §5.8 que dependem das medidas do montador."""
-    ruins = interferencias(p)
-    folga = folga_minima_rodas(p)
-    _, (x_cg, _, z_cg), _ = massa_e_cg(p)
+    ruins = interferencias(p, calcos)
+    folga = folga_minima_rodas(p, calcos)
+    _, (x_cg, _, z_cg), _ = massa_e_cg(p, calcos)
     carga = x_cg / p.lookahead
-    z_vao, peca_vao = vao_livre(p)
-    z_sensor = componentes(p)["QTR-8A"].bounding_box().min.Z
-    apoios = {n: s.bounding_box().min.Z for n, s in {**pecas_impressas(p), **rodas(p)}.items()
+    z_vao, peca_vao = vao_livre(p, calcos)
+    z_sensor = componentes(p, calcos)["QTR-8A"].bounding_box().min.Z
+    altura_optica = p.sensor_altura + calcos * components.CALCO_T
+    apoios = {n: s.bounding_box().min.Z for n, s in {**pecas_impressas(p, calcos), **rodas(p)}.items()
               if n.startswith("patim") or n.startswith("O-ring")}
-    env = envelope(p)
-    return [
+    env = envelope(p, calcos)
+    verificadas = [
         Verificacao("Interferência entre peças e envelopes",
                     f"volume de interseção ≤ {TOL_VOLUME:g} mm³ em todo par",
                     "nenhuma" if not ruins else
@@ -197,8 +209,8 @@ def verificacoes(p: Params) -> list[Verificacao]:
                     x_cg >= 0.3 * z_cg),
         Verificacao("Vão livre", f"≥ {p.vao_minimo:.1f} mm (exceto rodas, patins e QTR-8A)",
                     f"{z_vao:.2f} mm ({peca_vao})", z_vao >= p.vao_minimo - 1e-6),
-        Verificacao("Face do sensor ao chão", f"{p.sensor_altura:.1f} ± {TOL_SENSOR:.1f} mm",
-                    f"{z_sensor:.2f} mm", abs(z_sensor - p.sensor_altura) <= TOL_SENSOR),
+        Verificacao("Face do sensor ao chão", f"{altura_optica:.1f} ± {TOL_SENSOR:.1f} mm",
+                    f"{z_sensor:.2f} mm", abs(z_sensor - altura_optica) <= TOL_SENSOR),
         Verificacao("Patins e O-rings tocam o chão", f"z mín = 0 ± {TOL_APOIO} mm",
                     ", ".join(f"{n} {round(z, 3) + 0.0:.3f}" for n, z in apoios.items()),
                     all(abs(z) <= TOL_APOIO for z in apoios.values())),
@@ -206,3 +218,12 @@ def verificacoes(p: Params) -> list[Verificacao]:
                     "{:.1f} × {:.1f} × {:.1f} mm".format(*env),
                     all(e <= m for e, m in zip(env, ENVELOPE_MAX))),
     ]
+    if p.competicao:
+        solidos = _todas(p, calcos)
+        for nome, zona in electronics.acessos(p).items():
+            bloqueios = [p for p, solido in solidos.items()
+                         if (zona & solido).volume > TOL_VOLUME]
+            verificadas.append(Verificacao(
+                f"Acesso — {nome}", "volume de manobra livre",
+                ", ".join(bloqueios) if bloqueios else "livre", not bloqueios))
+    return verificadas

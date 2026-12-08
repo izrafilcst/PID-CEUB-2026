@@ -1,0 +1,29 @@
+# Sobrescreve medidas.toml em: python hardware/cad/build.py --perfil competicao
+# Coordenadas CAD: X para a frente, Y para a esquerda, Z para cima.
+[medidas]
+qtr_offset_y = -25.0         # mm à direita; faixa -30 a 0; firmware usa positivo à direita
+lookahead = 85.0             # mm à frente do eixo motriz; faixa 80 a 95
+sensor_altura = 3.0          # mm até a face óptica; faixa 3 a 6 sem calços
+
+# PCB de referência ESP32-S3-DevKitC-1 v1.1 (N16R8 é o modelo equipado com WROOM-1).
+# Cotas do desenho Espressif para o PCB; confirme na placa recebida.
+devkit_l = 62.74
+devkit_w = 25.40
+devkit_headers_dist = 22.86
+devkit_headers_x_usb = 8.0
+devkit_headers_comp = 55.88
+
+# Estimativas a medir e ajustar com paquímetro, cabos reais e balança.
+devkit_pcb_t = 1.6
+devkit_altura_topo = 4.5
+devkit_headers_h = 18.0
+devkit_headers_plug_w = 5.0
+devkit_antena_l = 6.3
+devkit_antena_w = 18.0
+devkit_usb_dist = 13.3
+devkit_usb_plug_l = 30.0
+devkit_usb_plug_w = 11.0
+devkit_usb_plug_h = 8.0
+devkit_usb_z = 1.5
+devkit_fita_t = 1.0
+devkit_massa = 12.0

@@ -24,10 +24,6 @@ def _x_tras(p: Params) -> float:
     return p.perf_x_frente - p.perf_l - 4.0
 
 
-def _x_frente(p: Params) -> float:
-    return sensor_bar.furos_base(p)[0][0] + 6.0
-
-
 def _motor_lado(p: Params, lado: int) -> Part:
     zc = altura_eixo(p)
     w = p.n20_largura / 2 + p.tol.n20_folga
@@ -59,7 +55,7 @@ def _motor_lado(p: Params, lado: int) -> Part:
 @lru_cache(maxsize=None)
 def fazer(p: Params | None = None) -> Part:
     p = p or carregar()
-    placa = caixa_lim(_x_tras(p), _x_frente(p), -p.base_meia_largura, p.base_meia_largura,
+    placa = caixa_lim(_x_tras(p), sensor_bar.fim_assento(p), -p.base_meia_largura, p.base_meia_largura,
                       p.base_z, p.base_topo)
     b = placa + _motor_lado(p, +1) + _motor_lado(p, -1)
     b += battery_cradle.feicao(p)

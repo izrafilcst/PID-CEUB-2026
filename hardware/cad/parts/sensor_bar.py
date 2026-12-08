@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from build123d import Part, Rot
 
-from params import Params
+from params import FAIXAS_COMPETICAO, Params
 from parts import chicote
 from parts.common import caixa_lim, cil_z
 from parts.components import CALCO_T, campo_pinos_qtr
@@ -32,7 +32,8 @@ def barra_z0(p: Params, calcos: int = 0) -> float:
 
 
 def y_patim(p: Params) -> float:
-    return p.qtr_l / 2 + 2.0 + PATIM_Y / 2 + 3.0
+    curso_lateral = -FAIXAS_COMPETICAO["qtr_offset_y"][0] if p.competicao else 0.0
+    return p.qtr_l / 2 + curso_lateral + 2.0 + PATIM_Y / 2 + 3.0
 
 
 def furos_qtr(p: Params) -> list[tuple[float, float]]:
@@ -42,7 +43,8 @@ def furos_qtr(p: Params) -> list[tuple[float, float]]:
     ficam a qtr_furo_borda dessa borda (diagrama dimensional da Pololu), não no eixo da placa.
     """
     x = p.lookahead - p.qtr_w / 2 + p.qtr_furo_borda
-    return [(x, -p.qtr_furos_dist / 2), (x, p.qtr_furos_dist / 2)]
+    return [(x, p.qtr_offset_y - p.qtr_furos_dist / 2),
+            (x, p.qtr_offset_y + p.qtr_furos_dist / 2)]
 
 
 def janela_conector(p: Params) -> Part:
@@ -57,14 +59,26 @@ def furos_base(p: Params) -> list[tuple[float, float]]:
     return [(x, -8.0), (x, 8.0)]
 
 
+def fim_assento(p: Params) -> float:
+    """Limite dianteiro da base sob a língua da barra."""
+    return furos_base(p)[0][0] + 6.0
+
+
 def fazer(p: Params, calcos: int = 0) -> Part:
     z0 = barra_z0(p, calcos)
     z1 = z0 + p.barra_t
     xa = p.lookahead
     ya = y_patim(p) + PATIM_Y / 2
     viga = caixa_lim(xa - VIGA_X / 2, xa + VIGA_X / 2, -ya, ya, z0, z1)
-    lingua = caixa_lim(p.barra_lingua_x, xa, -LINGUA_Y / 2, LINGUA_Y / 2,
-                       max(z0, p.base_topo), z1)
+    z_lingua = max(z0, p.base_topo)
+    lingua = caixa_lim(p.barra_lingua_x, xa, -LINGUA_Y / 2, LINGUA_Y / 2, z_lingua, z1)
+    if p.competicao:
+        # A língua mais alta conserva o assento M3 na base sem invadir o QTR sob a viga.
+        z_assento = p.base_topo + calcos * CALCO_T
+        if z_assento < z_lingua:
+            lingua += caixa_lim(p.barra_lingua_x, fim_assento(p),
+                                -LINGUA_Y / 2, LINGUA_Y / 2, z_assento, z_lingua)
+        z_lingua = z_assento
     barra = viga + lingua
     # Postes do QTR (descem até a face de cima do QTR) com furo para M2 autoatarraxante
     z_qtr_topo = p.sensor_altura + calcos * CALCO_T + p.qtr_t
@@ -75,7 +89,7 @@ def fazer(p: Params, calcos: int = 0) -> Part:
     for y in (-y_patim(p), y_patim(p)):
         barra -= cil_z(p.tol.furo_m2, p.barra_t + 2, xa, y, z0 - 1)
     for x, y in furos_base(p):
-        barra -= cil_z(p.tol.inserto_m3_d, p.tol.inserto_m3_prof, x, y, max(z0, p.base_topo))
+        barra -= cil_z(p.tol.inserto_m3_d, p.tol.inserto_m3_prof, x, y, z_lingua)
     # Ligação do QTR: janela do conector na viga e rasgo do chicote na ponta da língua
     return barra - janela_conector(p) - chicote.rasgo_lingua(p)
 
@@ -93,8 +107,7 @@ def paredes(p: Params) -> dict[str, float]:
 
 def calco_lingua(p: Params, n: int = 1) -> Part:
     """n calços de 0,5 mm entre a língua e a base, com os dois furos M3 de passagem."""
-    x_fim = furos_base(p)[0][0] + 6.0
-    c = caixa_lim(p.barra_lingua_x, x_fim, -LINGUA_Y / 2, LINGUA_Y / 2, 0.0, 0.5 * n)
+    c = caixa_lim(p.barra_lingua_x, fim_assento(p), -LINGUA_Y / 2, LINGUA_Y / 2, 0.0, 0.5 * n)
     for x, y in furos_base(p):
-        c -= cil_z(p.tol.furo_m3, 2, x, y, -1)
+        c -= cil_z(p.tol.furo_m3, 0.5 * n + 2, x, y, -1)
     return c - chicote.rasgo_lingua(p)

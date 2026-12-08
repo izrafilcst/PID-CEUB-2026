@@ -15,6 +15,13 @@ from pathlib import Path
 CAD_DIR = Path(__file__).resolve().parent
 REPO = CAD_DIR.parent.parent
 TOML_PADRAO = CAD_DIR / "medidas.toml"
+TOML_COMPETICAO = CAD_DIR / "medidas_competicao.toml"
+
+FAIXAS_COMPETICAO = {
+    "qtr_offset_y": (-30.0, 0.0),
+    "lookahead": (80.0, 95.0),
+    "sensor_altura": (3.0, 6.0),
+}
 sys.path.insert(0, str(REPO / "hardware" / "components"))
 sys.path.insert(0, str(REPO / "tools"))
 
@@ -65,6 +72,7 @@ class Params:
     suporte_h: float = 20.5
     suporte_massa: float = 12.0
     # ── QTR-8A (ficha 03) ──────────────────────────────────────────────────
+    qtr_offset_y: float = 0.0        # Y CAD: negativo = lado direito
     qtr_l: float = 0.0
     qtr_w: float = 0.0
     qtr_t: float = 0.0                # PCB + sensores
@@ -85,6 +93,26 @@ class Params:
     fios_parafusos_massa: float = 10.0
     interruptor_l: float = 8.5
     interruptor_h: float = 3.6
+    # ── ESP32-S3 DevKitC-1 v1.1 (perfil de competição) ────────────────────
+    competicao: bool = False
+    devkit_l: float = 62.74
+    devkit_w: float = 25.40
+    devkit_pcb_t: float = 1.6
+    devkit_altura_topo: float = 4.5
+    devkit_headers_dist: float = 22.86
+    devkit_headers_x_usb: float = 8.0
+    devkit_headers_comp: float = 55.88
+    devkit_headers_h: float = 18.0      # pinos + conectores inferiores (envelope de referência)
+    devkit_headers_plug_w: float = 5.0
+    devkit_antena_l: float = 6.3       # projeção à frente do PCB no desenho de referência
+    devkit_antena_w: float = 18.0
+    devkit_usb_dist: float = 13.3      # centros medidos no desenho, confirmar nos conectores
+    devkit_usb_plug_l: float = 30.0
+    devkit_usb_plug_w: float = 11.0
+    devkit_usb_plug_h: float = 8.0
+    devkit_usb_z: float = 1.5          # centro do conector acima do PCB
+    devkit_fita_t: float = 1.0
+    devkit_massa: float = 12.0
     # ── Roda / O-ring ──────────────────────────────────────────────────────
     oring_id: float = 34.0
     oring_cs: float = 3.0
@@ -178,18 +206,17 @@ def _base() -> Params:
 def _aplicar(p: Params, secao: dict, alvo: str) -> Params:
     nomes = {f.name for f in fields(Tolerancias if alvo == "tolerancias" else Params)}
     for chave, valor in secao.items():
-        if chave not in nomes or chave == "tol":
+        if chave not in nomes or chave in {"tol", "competicao"}:
             raise KeyError(f"medidas.toml [{alvo}]: chave desconhecida '{chave}'")
         if (isinstance(valor, bool) or not isinstance(valor, (int, float))
-                or not math.isfinite(valor) or valor <= 0):
+                or not math.isfinite(valor) or (chave != "qtr_offset_y" and valor <= 0)):
             raise ValueError(f"medidas.toml [{alvo}]: '{chave}' = {valor!r} inválido")
     if alvo == "tolerancias":
         return replace(p, tol=replace(p.tol, **{k: float(v) for k, v in secao.items()}))
     return replace(p, **{k: float(v) for k, v in secao.items()})
 
 
-def _carregar(caminho: Path) -> Params:
-    p = _base()
+def _carregar(caminho: Path, p: Params) -> Params:
     if caminho.exists():
         dados = tomllib.loads(caminho.read_text())
         p = _aplicar(p, dados.get("medidas", {}), "medidas")
@@ -198,12 +225,29 @@ def _carregar(caminho: Path) -> Params:
 
 
 @lru_cache(maxsize=None)
-def _carregar_padrao() -> Params:
-    return _carregar(TOML_PADRAO)
+def _carregar_padrao(perfil: str) -> Params:
+    p = _carregar(TOML_PADRAO, _base())
+    if perfil == "competicao":
+        eletronica_auxiliar = p.eletronica_massa - COMPONENTES["esp32"].massa_g
+        return _carregar(TOML_COMPETICAO, replace(
+            p, competicao=True, eletronica_massa=eletronica_auxiliar))
+    return p
 
 
-def carregar(caminho_toml: Path | None = None) -> Params:
-    """Params com overrides. Sem argumento: medidas.toml padrão (em cache)."""
-    if caminho_toml is None:
-        return _carregar_padrao()
-    return _carregar(Path(caminho_toml))
+def carregar(caminho_toml: Path | None = None, *, perfil: str = "v2") -> Params:
+    """Aplica as medidas do perfil e, por último, as medidas específicas da montagem."""
+    if perfil not in {"v2", "competicao"}:
+        raise ValueError(f"perfil desconhecido: {perfil}")
+    if perfil == "v2" and caminho_toml is not None:
+        p = _carregar(Path(caminho_toml), _base())
+    else:
+        p = _carregar_padrao(perfil)
+        if caminho_toml is not None:
+            p = _carregar(Path(caminho_toml), p)
+    if p.competicao:
+        for chave, (minimo, maximo) in FAIXAS_COMPETICAO.items():
+            if not minimo <= getattr(p, chave) <= maximo:
+                raise ValueError(f"{chave}: ajuste fora do intervalo [{minimo:g}, {maximo:g}] mm")
+    elif p.qtr_offset_y != 0:
+        raise ValueError("qtr_offset_y: use o perfil competicao para deslocar o QTR-8A")
+    return p

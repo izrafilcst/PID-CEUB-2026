@@ -4,6 +4,7 @@ from __future__ import annotations
 from build123d import Part
 
 from params import Params, altura_eixo
+from parts import electronics
 from parts.common import caixa, caixa_lim, cil_z
 
 CALCO_T = 0.5  # mm por calço sob o patim
@@ -30,7 +31,7 @@ def suporte_bateria(p: Params) -> Part:
 
 def qtr(p: Params, calcos: int = 0) -> Part:
     z0 = p.sensor_altura + calcos * CALCO_T
-    return caixa(p.qtr_w, p.qtr_l, p.qtr_t, x=p.lookahead, z=z0)
+    return caixa(p.qtr_w, p.qtr_l, p.qtr_t, x=p.lookahead, y=p.qtr_offset_y, z=z0)
 
 
 PASSO_PINOS = 2.54
@@ -46,8 +47,8 @@ def campo_pinos_qtr(p: Params, calcos: int = 0) -> tuple[float, float, float, fl
     x_borda = p.lookahead - p.qtr_w / 2
     x0 = x_borda + p.qtr_pinos_borda - PASSO_PINOS / 2
     x1 = x_borda + p.qtr_pinos_borda + PASSO_PINOS + PASSO_PINOS / 2
-    y1 = p.qtr_l / 2 - p.qtr_pinos_ini
-    y0 = p.qtr_l / 2 - p.qtr_pinos_fim
+    y1 = p.qtr_offset_y + p.qtr_l / 2 - p.qtr_pinos_ini
+    y0 = p.qtr_offset_y + p.qtr_l / 2 - p.qtr_pinos_fim
     z0 = p.sensor_altura + calcos * CALCO_T + p.qtr_t
     return x0, x1, y0, y1, z0
 
@@ -63,23 +64,32 @@ def perfboard(p: Params) -> Part:
     x1 = p.perf_x_frente
     x0 = x1 - p.perf_l
     placa = caixa_lim(x0, x1, -p.perf_w / 2, p.perf_w / 2, p.perf_z, p.perf_z + p.perf_t)
+    if p.competicao:
+        for x, y in electronics.furos_suporte_devkit(p):
+            placa -= cil_z(p.tol.furo_m3, p.perf_t + 2, x, y, p.perf_z - 1)
     cima = caixa_lim(x0 + 2, x1 - 2, -p.perf_w / 2 + 2, p.perf_w / 2 - 2,
                      p.perf_z + p.perf_t, p.perf_z + p.perf_t + p.eletronica_h)
     baixo = caixa_lim(x0 + 8, x1 - 8, -p.perf_w / 2 + 8, p.perf_w / 2 - 8,
                       p.perf_z - 2.0, p.perf_z)   # terminais longe das colunas de fixação
+    if p.competicao:
+        cima -= electronics.reserva_suporte_devkit(p)
+        baixo -= electronics.reserva_suporte_devkit(p)
     return placa + cima + baixo
 
 
-def massas(p: Params) -> list[tuple[str, float, Part]]:
+def massas(p: Params, calcos: int = 0) -> list[tuple[str, float, Part]]:
     """Peças compradas com massa e sólido de referência (centro de massa = centróide)."""
     zc = altura_eixo(p)
-    return [
+    perifericos = [
         ("N20 esquerdo", p.n20_massa, motor(p, +1)),
         ("N20 direito", p.n20_massa, motor(p, -1)),
         ("2 células 18650", 2 * p.celula_massa, suporte_bateria(p)),
         ("Suporte 2×18650", p.suporte_massa, suporte_bateria(p)),
-        ("QTR-8A", p.qtr_massa, qtr(p)),
+        ("QTR-8A", p.qtr_massa, qtr(p, calcos)),
         ("Eletrônica no perfboard", p.eletronica_massa, perfboard(p)),
         ("Fios e parafusos", p.fios_parafusos_massa, perfboard(p)),
         ("O-rings", 2 * p.oring_massa, cil_z(1, 1, 0, 0, zc)),
     ]
+    if p.competicao:
+        perifericos.append(("ESP32-S3 DevKitC-1 (estimado)", p.devkit_massa, electronics.devkit(p)))
+    return perifericos

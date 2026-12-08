@@ -111,7 +111,7 @@ def lista(p: Params) -> list[tuple[int, str, str]]:
                          COMERCIAIS_M3)
     trava = (p.roda_cubo_d - t.eixo_achatado) / 2      # do cubo até perto do achatado
     m2_trava = max(c for c in COMERCIAIS_M2 if c <= trava + 1.0)
-    return [
+    fix = [
         (2, "M3 cabeça chata ISO 10642 (sextavado interno), "
             + _por_calcos(m3_barra, COMERCIAIS_M3),
          "base → insertos da língua da barra, por baixo, no escareado de 90°"),
@@ -126,3 +126,9 @@ def lista(p: Params) -> list[tuple[int, str, str]]:
         (1, "abraçadeira de nylon 2,5 mm (≤ 1,2 mm de espessura)",
          "porta-fusível, pelos rasgos e pelo rebaixo sob a base"),
     ]
+    if p.competicao:
+        fix.extend([
+            (2, "inserto térmico M3 (OD 4,0 × 5,7 mm)", "fundo do suporte do DevKitC-1"),
+            (2, f"M3 × {m3_perf} de cabeça baixa", "perfboard → suporte do DevKitC-1, por baixo"),
+        ])
+    return fix

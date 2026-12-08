@@ -10,11 +10,14 @@ Chicote de 11 fios AWG 30 (⌀ ≤ 0,6 mm) numa camada: cabe no canal de LARGURA
 """
 from __future__ import annotations
 
-from build123d import Part
+import math
+
+from build123d import Part, Pos, Rot
 
 from params import Params
 from parts import battery_cradle
-from parts.common import caixa_lim
+from parts import components
+from parts.common import caixa, caixa_lim
 
 RASGO_L = 4.0        # rasgo na ponta de trás da língua, ao longo de X
 LARGURA = 7.0        # largura do rasgo e do canal (Y)
@@ -42,7 +45,7 @@ def canal_base(p: Params) -> Part:
                      p.base_topo + battery_cradle.PAREDE_H + 1.0)
 
 
-def envelope(p: Params, z_topo_barra: float) -> Part:
+def envelope(p: Params, z_topo_barra: float, calcos: int = 0) -> Part:
     """Feixe de fios: rasgo da língua → canal da base → subida até o perfboard."""
     x0, x1 = _x_rasgo(p)
     z0 = p.base_topo - CANAL_PROF + 0.1
@@ -50,4 +53,21 @@ def envelope(p: Params, z_topo_barra: float) -> Part:
     descida = caixa_lim(x0 + 0.5, x1 - 0.5, -w, w, z0, z_topo_barra)
     canal = caixa_lim(SUBIDA_X[0], x1 - 0.5, -w, w, z0, z0 + FEIXE_T)
     subida = caixa_lim(SUBIDA_X[0], SUBIDA_X[1], -w, w, z0, p.perf_z - 2.0)
-    return descida + canal + subida
+    caminho = descida + canal + subida
+    if not p.competicao:
+        return caminho
+
+    # Saída do conector sobre a viga, com transição diagonal até o rasgo central da língua.
+    xp0, xp1, yp0, yp1, zp = components.campo_pinos_qtr(p, calcos)
+    xc, yc = (xp0 + xp1) / 2, (yp0 + yp1) / 2
+    xd = (x0 + x1) / 2
+    z_conector = zp + components.CONECTOR_H
+    angulo = math.degrees(math.atan2(yc, xc - xd))
+    travessia = (Pos((xc + xd) / 2, yc / 2, z_conector) * Rot(0, 0, angulo)
+                 * caixa(math.hypot(xc - xd, yc), FEIXE_W, FEIXE_T))
+    dobra = caixa_lim(x0 + 0.5, x1 - 0.5, -w, w, z_topo_barra, z_conector + FEIXE_T)
+
+    # Subida no espaço entre os N20 e retorno acima do eixo até a frente do perfboard.
+    terminal = caixa_lim(p.perf_x_frente, SUBIDA_X[1], -w, w, p.perf_z, p.perf_z + FEIXE_T)
+    cotovelo = caixa_lim(*SUBIDA_X, -w, w, p.perf_z - 2.0, p.perf_z + FEIXE_T)
+    return caminho + dobra + travessia + cotovelo + terminal
