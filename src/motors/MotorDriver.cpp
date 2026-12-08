@@ -9,13 +9,16 @@ MotorDriver::MotorDriver(const Config& configA, const Config& configB, uint8_t s
 
 void MotorDriver::begin() {
     pinMode(_stbyPin, OUTPUT);
-    digitalWrite(_stbyPin, HIGH);  // sai do standby
+    digitalWrite(_stbyPin, LOW);
 
     auto initChannel = [](const Config& cfg) {
-        ledcSetup(cfg.ledcChannel, cfg.pwmFreq, cfg.pwmResolution);
-        ledcAttachPin(cfg.pwmPin, cfg.ledcChannel);
         pinMode(cfg.in1Pin, OUTPUT);
         pinMode(cfg.in2Pin, OUTPUT);
+        digitalWrite(cfg.in1Pin, LOW);
+        digitalWrite(cfg.in2Pin, LOW);
+        ledcSetup(cfg.ledcChannel, cfg.pwmFreq, cfg.pwmResolution);
+        ledcWrite(cfg.ledcChannel, 0);
+        ledcAttachPin(cfg.pwmPin, cfg.ledcChannel);
     };
     initChannel(_cfgA);
     initChannel(_cfgB);
@@ -66,7 +69,7 @@ void MotorDriver::coast(MotorId motor) {
 }
 
 void MotorDriver::standby(bool enable) {
-    digitalWrite(_stbyPin, enable ? LOW : HIGH);
+    digitalWrite(_stbyPin, enable || !_initialized ? LOW : HIGH);
 }
 
 void MotorDriver::stop() {

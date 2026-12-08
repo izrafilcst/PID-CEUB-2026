@@ -17,7 +17,6 @@ static uint32_t calStart = 0;
 
 void setup() {
     Serial.begin(115200);
-    SPI.begin(PIN_SPI_CLK, PIN_SPI_MISO, PIN_SPI_MOSI, PIN_SPI_CS);
     sensors.begin();
     cal.setWhiteLine(true);  // pista com linha branca: igual ao pol = 1 de fábrica (F-03)
     pinMode(PIN_BTN_START, INPUT_PULLUP);

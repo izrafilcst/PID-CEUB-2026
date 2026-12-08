@@ -46,6 +46,7 @@ bool RobotStateMachine::handle(SmEvent ev, const SmInputs& in, uint32_t nowMs) {
             if (ev == E::CAL_DONE_FAIL) return _enter(S::ERROR, ErrorCode::CAL, nowMs);
             break;
         case S::READY:
+        case S::FINISHED:
             if (ev == E::BTN_SHORT || ev == E::CMD_START) {
                 if (in.encoderCalOpen) return false;  // E-4: fica em READY, sem erro
                 return in.batteryOk ? _enter(S::ARMED, ErrorCode::NONE, nowMs)
@@ -57,6 +58,7 @@ bool RobotStateMachine::handle(SmEvent ev, const SmInputs& in, uint32_t nowMs) {
             break;
         case S::ARMED:
             if (ev == E::CMD_STOP) return _enter(S::READY, ErrorCode::NONE, nowMs);
+            if (ev == E::BATTERY_LOW) return _enter(S::ERROR, ErrorCode::BAT, nowMs);
             break;
         case S::RUNNING:
             if (ev == E::CMD_STOP) return _enter(S::READY, ErrorCode::NONE, nowMs);
@@ -64,6 +66,8 @@ bool RobotStateMachine::handle(SmEvent ev, const SmInputs& in, uint32_t nowMs) {
             if (ev == E::BATTERY_LOW) return _enter(S::ERROR, ErrorCode::BAT, nowMs);
             if (ev == E::LOOP_OVERRUN) return _enter(S::ERROR, ErrorCode::OVR, nowMs);
             if (ev == E::ENCODER_FAULT) return _enter(S::ERROR, ErrorCode::ENC, nowMs);
+            if (ev == E::RACE_FAULT) return _enter(S::ERROR, ErrorCode::RACE, nowMs);
+            if (ev == E::RACE_DONE) return _enter(S::FINISHED, ErrorCode::NONE, nowMs);
             break;
         case S::ERROR:
             if (ev == E::BTN_SHORT) {

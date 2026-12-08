@@ -172,6 +172,21 @@ void test_config_store_missing_calibration() {
     TEST_ASSERT_FALSE(cs->loadCalibration(d));
 }
 
+void test_config_store_migrates_v1_hardware_with_race_geometry_defaults() {
+    HardwareConfig original{};
+    original.invR = 1;
+    original.vbk = 1.08f;
+    uint8_t blob[128];
+    const size_t len = forgeBlob(blob, 1, &original, 28);
+    TEST_ASSERT_TRUE(mem->putBlob("hw", blob, len));
+    HardwareConfig loaded{};
+    TEST_ASSERT_TRUE(cs->loadHardware(loaded));
+    TEST_ASSERT_EQUAL_UINT8(1, loaded.invR);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 1.08f, loaded.vbk);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 25.0f, loaded.barOffset);
+    TEST_ASSERT_FLOAT_WITHIN(0.0001f, 40.9f, loaded.wheelMm);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_config_store_crc32_known_vector);
@@ -188,5 +203,6 @@ int main() {
     RUN_TEST(test_config_store_active_index_out_of_range_falls_back_to_zero);
     RUN_TEST(test_config_store_calibration_roundtrip);
     RUN_TEST(test_config_store_missing_calibration);
+    RUN_TEST(test_config_store_migrates_v1_hardware_with_race_geometry_defaults);
     return UNITY_END();
 }

@@ -58,11 +58,12 @@ void setup() {
     motors.begin();
     pinMode(PIN_BTN_START, INPUT_PULLUP);
     pinMode(PIN_LED_STATUS, OUTPUT);
-    Serial.println("Pressione o botao BOOT para iniciar a sequencia (rodas fora do chao)");
+    Serial.println("Pressione START para iniciar (rodas fora do chao)");
 }
 
 void loop() {
     if (!running && digitalRead(PIN_BTN_START) == LOW) {
+        motors.standby(false);
         running = true;
         step = 0;
         stepStart = millis();
@@ -75,7 +76,7 @@ void loop() {
         motors.stop();
         running = false;
         digitalWrite(PIN_LED_STATUS, LOW);
-        Serial.println("Sequencia completa. Pressione BOOT para repetir.");
+        Serial.println("Sequencia completa. Pressione START para repetir.");
         return;
     }
     if (millis() - stepStart >= SEQUENCE[step].durationMs) {

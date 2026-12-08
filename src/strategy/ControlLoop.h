@@ -7,6 +7,7 @@
 #include "motors/OutputStage.h"
 #include "sensors/Calibration.h"
 #include "strategy/LineFollower.h"
+#include "strategy/RaceAttempt.h"
 
 struct ControlInputs {
     const int* raw = nullptr;  ///< leituras brutas, Calibration::count() valores
@@ -14,6 +15,8 @@ struct ControlInputs {
     float rpmR = 0.0f;
     float vbat = 0.0f;         ///< V filtrado
     float dtS = 0.0f;          ///< dt real do ciclo, s
+    int32_t deltaL = 0;         ///< mesma amostra de encoder usada no RPM
+    int32_t deltaR = 0;
 };
 
 struct ControlOutputs {
@@ -28,6 +31,13 @@ struct ControlOutputs {
     bool  lost = false;
     bool  lostTimeout = false;
     bool  encoderFault = false;  ///< mode 1: duty alto com RPM ≈ 0 por ENC_FAULT_MS (E-4)
+    RacePhase racePhase = RacePhase::SeekStart;
+    float confidence = 0.0f;
+    float errorMm = 0.0f;
+    float speedLimitMmS = 0.0f;
+    uint32_t lapMs = 0;
+    bool crossing = false;
+    bool rightMark = false;
 };
 
 /**
@@ -36,7 +46,7 @@ struct ControlOutputs {
  */
 class ControlLoop {
 public:
-    ControlLoop(Calibration& cal, int pwmMax);
+    ControlLoop(Calibration& cal, int pwmMax, bool raceEnabled = false);
 
     void applyConfig(const RobotConfig& cfg);
     void start(const int* raw, float rpmL, float rpmR);
@@ -56,6 +66,12 @@ private:
     OutputStage       _output;
     RobotConfig       _cfg;
     int               _pwmMax;
+    bool              _raceEnabled;
+    RaceAttempt       _race;
+    float             _previousError = 0.0f;
+    float             _errorRate = 0.0f;
+    float             _previousBase = 0.0f;
     uint32_t          _lostUs = 0;
     uint32_t          _encStallUs = 0;
+    uint32_t          _raceStallUs[2]{};
 };

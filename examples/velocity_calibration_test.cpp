@@ -14,7 +14,7 @@
 #include "storage/NvsStore.h"
 
 static Encoder encL(PIN_ENC_LEFT_A,  PIN_ENC_LEFT_B);
-static Encoder encR(PIN_ENC_RIGHT_A, PIN_ENC_RIGHT_B);
+static Encoder encR(PIN_ENC_RIGHT_A, PIN_ENC_RIGHT_B, 1);
 static NvsStore nvs;
 static VelocityEstimator velL(encL, nvs, "left");
 static VelocityEstimator velR(encR, nvs, "right");

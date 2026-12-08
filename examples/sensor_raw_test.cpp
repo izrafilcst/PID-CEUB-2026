@@ -14,7 +14,6 @@ static uint32_t lastPrint = 0;
 
 void setup() {
     Serial.begin(115200);
-    SPI.begin(PIN_SPI_CLK, PIN_SPI_MISO, PIN_SPI_MOSI, PIN_SPI_CS);
     sensors.begin();
     Serial.println("s0,s1,s2,s3,s4,s5,s6,s7");
 }

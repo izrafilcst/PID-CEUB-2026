@@ -1,12 +1,14 @@
 #pragma once
 #include "sensors/Calibration.h"
 #include "control/PIDController.h"
+#include "strategy/TrackObservation.h"
 
 /** Resultado de um ciclo da malha de posição. */
 struct LineReading {
     float error;  ///< posição normalizada em [-1, +1]; > 0 = linha à direita
     float u;      ///< saída do PID externo em [-1, +1]; > 0 = virar à direita
     bool  lost;   ///< nenhum sensor vê a linha
+    TrackReading track{};
 };
 
 /**
@@ -28,6 +30,7 @@ public:
     void reset(float currentError = 0.0f);
 
     void setSensorOrderInverted(bool inverted) { _sensorInvert = inverted; }
+    void useTrackGeometry(float offsetMm);
 
 private:
     float _errorFrom(const int* rawSensors, bool& lost);
@@ -38,4 +41,9 @@ private:
     bool  _sensorInvert = false;
     float _lastValidError = 0.0f;
     int   _normalized[Calibration::MAX_SENSORS];
+    TrackObservation _track{0.0f};
+    bool _useTrack = false;
+    bool _trackLost = false;
+    float _trackOffset = 0.0f;
+    float _lastCorrection = 0.0f;
 };

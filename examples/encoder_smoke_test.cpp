@@ -7,7 +7,7 @@
 #include "sensors/Encoder.h"
 
 static Encoder encL(PIN_ENC_LEFT_A,  PIN_ENC_LEFT_B);
-static Encoder encR(PIN_ENC_RIGHT_A, PIN_ENC_RIGHT_B);
+static Encoder encR(PIN_ENC_RIGHT_A, PIN_ENC_RIGHT_B, 1);
 
 void setup() {
     Serial.begin(115200);

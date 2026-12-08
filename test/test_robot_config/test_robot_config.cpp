@@ -41,7 +41,7 @@ void test_robot_config_factory_profiles_differ_only_in_vmax() {
 void test_robot_config_factory_values_are_inside_ranges() {
     size_t n = 0;
     const robotcfg::KeyInfo* keys = robotcfg::keyTable(n);
-    TEST_ASSERT_EQUAL_UINT32(30, n);
+    TEST_ASSERT_EQUAL_UINT32(38, n);
     for (uint8_t p = 0; p < PROFILE_COUNT; p++) {
         RobotConfig c = robotcfg::factoryConfig();
         c.tune = robotcfg::factoryProfile(p);

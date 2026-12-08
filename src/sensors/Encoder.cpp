@@ -3,6 +3,9 @@
 
 #ifndef NATIVE_BUILD
 #include <Arduino.h>
+#ifdef LFR_ESP32S3
+#include <driver/pcnt.h>
+#endif
 #endif
 
 // Out-of-class definition required for GCC < 9 when the static constexpr
@@ -14,13 +17,24 @@
 constexpr int8_t Encoder::QUAD_TABLE[16];
 #endif
 
-Encoder::Encoder(uint8_t pinA, uint8_t pinB)
-    : _pinA(pinA), _pinB(pinB),
+Encoder::Encoder(uint8_t pinA, uint8_t pinB, uint8_t unit)
+    : _pinA(pinA), _pinB(pinB), _unit(unit),
       _count(0), _lastReadCount(0), _lastState(0), _lastDir(0) {}
+
+bool Encoder::ready() const {
+#ifdef NATIVE_BUILD
+    return true;
+#else
+    return _started;
+#endif
+}
 
 int32_t Encoder::getCount() const {
 #ifndef NATIVE_BUILD
     portENTER_CRITICAL(&_mux);
+#ifdef LFR_ESP32S3
+    _samplePcnt();
+#endif
 #endif
     uint32_t snap = _count;
 #ifndef NATIVE_BUILD
@@ -33,6 +47,9 @@ int32_t Encoder::getCount() const {
 int32_t Encoder::getDelta() {
 #ifndef NATIVE_BUILD
     portENTER_CRITICAL(&_mux);
+#ifdef LFR_ESP32S3
+    _samplePcnt();
+#endif
 #endif
     uint32_t curr = _count;
     // Subtração unsigned é well-defined (wrap modular). O cast para signed
@@ -48,6 +65,12 @@ int32_t Encoder::getDelta() {
 void Encoder::reset() {
 #ifndef NATIVE_BUILD
     portENTER_CRITICAL(&_mux);
+#ifdef LFR_ESP32S3
+    if (_started && pcnt_counter_clear(static_cast<pcnt_unit_t>(_unit)) != ESP_OK) {
+        _started = false;
+    }
+    _previousPcnt = 0;
+#endif
 #endif
     _count = 0;
     _lastReadCount = 0;
@@ -59,6 +82,10 @@ void Encoder::reset() {
 }
 
 int8_t Encoder::getDirection() const {
+#ifdef LFR_ESP32S3
+    // A direção do PCNT representa a última amostra com movimento.
+    getCount();
+#endif
     return _lastDir;
 }
 
@@ -74,7 +101,7 @@ void Encoder::_applyTransition(uint8_t newState) {
     int8_t delta = QUAD_TABLE[(curr << 2) | prev];
     if (delta != 0) {
         // _count é uint32_t — unsigned overflow é well-defined (wrap).
-        _count = static_cast<uint32_t>(static_cast<int32_t>(_count) + delta);
+        _count += static_cast<uint32_t>(delta);
         _lastDir = delta;
     }
     _lastState = curr;
@@ -94,7 +121,55 @@ void Encoder::_simulatePulse(bool a, bool b) {
     _applyTransition(newState);
 }
 
-#else  // ESP32 build
+#elif defined(LFR_ESP32S3)
+
+void Encoder::begin() {
+    _started = false;
+    const auto unit = static_cast<pcnt_unit_t>(_unit);
+    pinMode(_pinA, INPUT_PULLUP);
+    pinMode(_pinB, INPUT_PULLUP);
+
+    pcnt_config_t channel{};
+    channel.unit = unit;
+    channel.counter_h_lim = encoder_detail::PCNT_LIMIT;
+    channel.counter_l_lim = -encoder_detail::PCNT_LIMIT;
+    channel.lctrl_mode = PCNT_MODE_KEEP;
+    channel.hctrl_mode = PCNT_MODE_REVERSE;
+    channel.channel = PCNT_CHANNEL_0;
+    channel.pulse_gpio_num = _pinA;
+    channel.ctrl_gpio_num = _pinB;
+    channel.pos_mode = PCNT_COUNT_DEC;
+    channel.neg_mode = PCNT_COUNT_INC;
+    if (pcnt_unit_config(&channel) != ESP_OK) return;
+    if (pcnt_counter_pause(unit) != ESP_OK) return;
+
+    channel.channel = PCNT_CHANNEL_1;
+    channel.pulse_gpio_num = _pinB;
+    channel.ctrl_gpio_num = _pinA;
+    channel.pos_mode = PCNT_COUNT_INC;
+    channel.neg_mode = PCNT_COUNT_DEC;
+    if (pcnt_unit_config(&channel) != ESP_OK) return;
+    // 80 ciclos APB rejeitam pulsos de aproximadamente 1 µs.
+    if (pcnt_set_filter_value(unit, 80) != ESP_OK || pcnt_filter_enable(unit) != ESP_OK) return;
+    reset();
+    if (pcnt_counter_clear(unit) != ESP_OK) return;
+    _started = pcnt_counter_resume(unit) == ESP_OK;
+}
+
+void Encoder::_samplePcnt() const {
+    if (!_started) return;
+    int16_t count = 0;
+    if (pcnt_get_counter_value(static_cast<pcnt_unit_t>(_unit), &count) != ESP_OK) {
+        _started = false;
+        return;
+    }
+    const int32_t delta = encoder_detail::pcntDelta(count, _previousPcnt);
+    _previousPcnt = count;
+    _count += static_cast<uint32_t>(delta);
+    if (delta != 0) _lastDir = delta < 0 ? -1 : 1;
+}
+
+#else  // ESP32 clássico
 
 // GPIO 34–39 são input-only e não têm pull-up interno: pull-up externo de 10 kΩ obrigatório.
 // Os demais pinos de encoder (18/19, esquerdo) usam o pull-up interno (F-24).

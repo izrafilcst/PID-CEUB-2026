@@ -7,7 +7,9 @@
 namespace {
 
 constexpr uint16_t MAGIC = 0x4C46;  // "LF"
-constexpr uint16_t HW_VERSION = 1;
+constexpr uint16_t HW_VERSION = 2;
+constexpr uint16_t HW_V1_SIZE = offsetof(HardwareConfig, barOffset);
+static_assert(HW_V1_SIZE == 28, "layout do bloco de hardware legado");
 constexpr uint16_t PROFILE_VERSION = 1;
 constexpr uint16_t ACTIVE_VERSION = 1;
 constexpr uint16_t CAL_VERSION = 1;
@@ -80,9 +82,10 @@ bool ConfigStore::_read(const char* key, uint16_t version, void* payload, uint16
 }
 
 bool ConfigStore::loadHardware(HardwareConfig& hw) {
-    HardwareConfig tmp{};
+    HardwareConfig tmp = robotcfg::factoryHardware();
     RobotConfig probe = robotcfg::factoryConfig();
-    bool ok = _read(KEY_HW, HW_VERSION, &tmp, sizeof tmp);
+    bool ok = _read(KEY_HW, HW_VERSION, &tmp, sizeof tmp) ||
+              _read(KEY_HW, 1, &tmp, HW_V1_SIZE);
     if (ok) {
         probe.hw = tmp;
         ok = robotcfg::validate(probe);

@@ -59,17 +59,17 @@ void VelocityEstimator::begin() {
     _enc.getDelta();
 }
 
-void VelocityEstimator::update(uint32_t dtUs) {
+int32_t VelocityEstimator::update(uint32_t dtUs) {
     // Sempre drena delta — evita acumulação que distorceria a próxima janela.
     const int32_t delta = _enc.getDelta();
     // Durante calibração: usuário gira a roda manualmente; suprimir o IIR
     // evita emitir RPM mentiroso para o PID externo (Wave 3 MED-1).
-    if (_calibrating) return;
-    if (dtUs == 0 || dtUs > DT_MAX_US || _pprX4 <= 0.0f) return;
+    if (_calibrating || dtUs == 0 || dtUs > DT_MAX_US || _pprX4 <= 0.0f) return 0;
     // contagens/µs → rotações/min: × 60 000 000 / pprX4
     const float rpmRaw = (static_cast<float>(delta) * 60000000.0f)
                        / (static_cast<float>(dtUs) * _pprX4);
     _rpmFiltered = _alpha * rpmRaw + (1.0f - _alpha) * _rpmFiltered;
+    return delta;
 }
 
 bool VelocityEstimator::setPprX4(float pprX4) {

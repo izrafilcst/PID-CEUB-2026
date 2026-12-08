@@ -1,6 +1,58 @@
 #pragma once
 
-// ═══ PINAGEM ESP32 DevKit V1 ═══
+// ═══ Pinagem por placa ═══
+#ifdef LFR_ESP32S3
+// Referência DevKitC-1 N16R8. Confirmar a placa física antes de ligar o chicote.
+#define PIN_SPI_CS          10
+#define PIN_SPI_MOSI        11
+#define PIN_SPI_CLK         12
+#define PIN_SPI_MISO        13
+
+#define PIN_MOTOR_A_PWM      5
+#define PIN_MOTOR_A_IN1      6
+#define PIN_MOTOR_A_IN2      7
+#define PIN_MOTOR_B_PWM     15
+#define PIN_MOTOR_B_IN1     16
+#define PIN_MOTOR_B_IN2     17
+#define PIN_MOTOR_STBY     18
+
+#define PIN_ENC_LEFT_A       8
+#define PIN_ENC_LEFT_B       9
+#define PIN_ENC_RIGHT_A     14
+#define PIN_ENC_RIGHT_B     21
+
+#define PIN_BTN_START        0  // botão BOOT existente da placa, só como entrada
+#define PIN_BUZZER           2
+#define PIN_LED_STATUS      47  // LED discreto opcional, separado do RGB onboard
+#define PIN_VBAT_ADC         4  // ADC1
+
+namespace s3pins {
+constexpr int assigned[] = {
+    PIN_SPI_CS, PIN_SPI_MOSI, PIN_SPI_CLK, PIN_SPI_MISO,
+    PIN_MOTOR_A_PWM, PIN_MOTOR_A_IN1, PIN_MOTOR_A_IN2,
+    PIN_MOTOR_B_PWM, PIN_MOTOR_B_IN1, PIN_MOTOR_B_IN2, PIN_MOTOR_STBY,
+    PIN_ENC_LEFT_A, PIN_ENC_LEFT_B, PIN_ENC_RIGHT_A, PIN_ENC_RIGHT_B,
+    PIN_BTN_START, PIN_BUZZER, PIN_LED_STATUS, PIN_VBAT_ADC
+};
+
+constexpr bool valid() {
+    unsigned index = 0;
+    for (int pin : assigned) {
+        // BOOT é o único strapping usado e fica configurado como entrada.
+        if (pin < 0 || pin > 48 || (pin == 0 && pin != PIN_BTN_START) ||
+            pin == 3 || pin == 19 || pin == 20 ||
+            (pin >= 22 && pin <= 37) || (pin >= 43 && pin <= 46)) return false;
+        for (unsigned other = 0; other < index; ++other) {
+            if (assigned[other] == pin) return false;
+        }
+        ++index;
+    }
+    return PIN_VBAT_ADC >= 1 && PIN_VBAT_ADC <= 10;
+}
+static_assert(valid(), "Pinagem incompatível com a DevKitC-1 N16R8");
+}  // namespace s3pins
+
+#else  // ESP32 DevKit V1
 #define PIN_SPI_MOSI        13
 #define PIN_SPI_MISO        12
 #define PIN_SPI_CLK         14
@@ -26,6 +78,7 @@
 #define PIN_BUZZER          22
 #define PIN_LED_STATUS       2
 #define PIN_VBAT_ADC        34
+#endif
 
 // Ganhos, velocidades e demais parâmetros de sintonia: valores de fábrica em
 // src/config/RobotConfig.h, ajustáveis por BLE e persistidos na NVS (spec §4.3).

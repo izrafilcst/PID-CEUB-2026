@@ -6,6 +6,18 @@
 #include <freertos/FreeRTOS.h>  // portMUX_TYPE
 #endif
 
+namespace encoder_detail {
+constexpr int32_t PCNT_LIMIT = 30000;
+
+/** Amostrar antes de acumular PCNT_LIMIT / 2 pulsos em qualquer direção. */
+constexpr int32_t pcntDelta(int16_t count, int16_t previous) {
+    const int32_t delta = static_cast<int32_t>(count) - previous;
+    if (delta > PCNT_LIMIT / 2) return delta - PCNT_LIMIT;
+    if (delta < -PCNT_LIMIT / 2) return delta + PCNT_LIMIT;
+    return delta;
+}
+}  // namespace encoder_detail
+
 /**
  * Leitor de encoder em quadratura 4× — máxima resolução por período.
  *
@@ -29,9 +41,10 @@
  */
 class Encoder {
 public:
-    Encoder(uint8_t pinA, uint8_t pinB);
+    Encoder(uint8_t pinA, uint8_t pinB, uint8_t unit = 0);
 
     void begin();
+    bool ready() const;
 
     int32_t getCount() const;     // total acumulado (com sinal, derivado de uint32_t)
     int32_t getDelta();           // pulsos desde a última chamada (zera delta interno)
@@ -47,13 +60,14 @@ public:
 private:
     uint8_t  _pinA;
     uint8_t  _pinB;
-    volatile uint32_t _count;             // unsigned: wrap é well-defined em C++
+    uint8_t  _unit;
+    mutable volatile uint32_t _count;     // unsigned: wrap é well-defined em C++
     volatile uint32_t _lastReadCount;     // volatile p/ consistência com _count
     volatile uint8_t  _lastState;         // 2 bits: (A << 1) | B
-    volatile int8_t   _lastDir;
+    mutable volatile int8_t   _lastDir;
 #ifndef NATIVE_BUILD
     mutable portMUX_TYPE _mux = portMUX_INITIALIZER_UNLOCKED;
-    bool _started = false;                // begin() idempotente
+    mutable bool _started = false;
 #endif
 
     static constexpr int8_t QUAD_TABLE[16] = {
@@ -66,7 +80,10 @@ private:
 
     void _applyTransition(uint8_t newState);
 
-#ifndef NATIVE_BUILD
+#if defined(LFR_ESP32S3)
+    mutable int16_t _previousPcnt = 0;
+    void _samplePcnt() const;  // chamador detém _mux
+#elif !defined(NATIVE_BUILD)
     // IRAM_ATTR appears only on the definition (Encoder.cpp). On Arduino-ESP32
     // GCC, the section attribute on a class-member declaration is parsed as
     // a stray identifier ("variable or field 'IRAM_ATTR' declared void").

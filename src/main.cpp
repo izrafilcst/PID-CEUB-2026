@@ -4,7 +4,6 @@
 #ifndef NATIVE_BUILD
 
 #include <Arduino.h>
-#include <SPI.h>
 #include <atomic>
 #include <algorithm>
 #include <cmath>
@@ -32,13 +31,31 @@
 #include "storage/NvsStore.h"
 #include "strategy/ControlLoop.h"
 #include "strategy/RobotStateMachine.h"
+#ifdef LFR_ESP32S3
+#include <new>
+#include <esp_heap_caps.h>
+#include "comm/RaceTrace.h"
+#include "comm/RaceTraceArchive.h"
+#include "strategy/TrackModel.h"
+#endif
 
 static constexpr const char* DEVICE_NAME = "LFR-RACER-01";
+#ifdef LFR_ESP32S3
+static constexpr const char* FW_VERSION  = "5.0.0-s3";
+static constexpr uint32_t TRACE_FRAMES = 65536;
+static RaceTrace raceTrace;
+static TrackModel trackModel;
+static std::atomic<uint32_t> traceCompleted{0};
+static std::atomic<uint32_t> traceHandled{0};
+static std::atomic<uint8_t> archiveResult{0};
+#else
 static constexpr const char* FW_VERSION  = "4.0.0";
+#endif
 static constexpr int      OVERRUN_LIMIT  = 5;     // ciclos seguidos acima do período
 static constexpr int      BATTERY_EVERY  = 50;    // 50 × 2 ms = 100 ms
 static constexpr int      STATUS_EVERY   = 250;   // 250 × 2 ms = 500 ms
 static constexpr uint32_t TELEMETRY_MS   = 33;    // ~30 Hz
+static constexpr uint32_t ABORT_BRAKE_MS = 350;
 
 // ── Hardware ───────────────────────────────────────────────────────────────
 static Calibration calibration(SENSOR_COUNT);
@@ -51,14 +68,18 @@ static MotorDriver::Config cfgB = {
 };
 static MotorDriver motors(cfgA, cfgB, PIN_MOTOR_STBY);
 static Encoder encL(PIN_ENC_LEFT_A, PIN_ENC_LEFT_B);
-static Encoder encR(PIN_ENC_RIGHT_A, PIN_ENC_RIGHT_B);
+static Encoder encR(PIN_ENC_RIGHT_A, PIN_ENC_RIGHT_B, 1);
 static NvsStore nvs;
 static VelocityEstimator velL(encL, nvs, "left");
 static VelocityEstimator velR(encR, nvs, "right");
 
 // ── Lógica ─────────────────────────────────────────────────────────────────
 static ConfigStore    configStore(nvs);
+#ifdef LFR_ESP32S3
+static ControlLoop    control(calibration, PWM_MAX, true);
+#else
 static ControlLoop    control(calibration, PWM_MAX);
+#endif
 static BatteryMonitor battery(VBAT_DIVIDER_RATIO);
 static ButtonInput    button;
 static Annunciator    annunciator;
@@ -134,6 +155,50 @@ static TelemetryFrame buildTelemetry(const int* raw, const ControlOutputs& out,
     return f;
 }
 
+#ifdef LFR_ESP32S3
+static void logRaceSample(const int* raw, const ControlOutputs& out,
+                          const ControlInputs& in, uint32_t elapsedUs,
+                          uint32_t dtUs, uint32_t executionUs, RobotState state) {
+    int normalized[SENSOR_COUNT];
+    calibration.normalize(raw, normalized);
+    RaceTraceFrame frame{};
+    frame.timeUs = elapsedUs;
+    frame.periodUs = static_cast<uint16_t>(std::min<uint32_t>(dtUs, UINT16_MAX));
+    frame.execUs = static_cast<uint16_t>(std::min<uint32_t>(executionUs, UINT16_MAX));
+    for (int i = 0; i < SENSOR_COUNT; ++i) frame.sensor[i] = static_cast<uint16_t>(normalized[i]);
+    frame.ticksL = static_cast<int16_t>(std::clamp<int32_t>(in.deltaL, -32768, 32767));
+    frame.ticksR = static_cast<int16_t>(std::clamp<int32_t>(in.deltaR, -32768, 32767));
+    frame.rpmL = static_cast<int16_t>(std::clamp(std::lround(in.rpmL), -32768L, 32767L));
+    frame.rpmR = static_cast<int16_t>(std::clamp(std::lround(in.rpmR), -32768L, 32767L));
+    if (state == RobotState::RUNNING) {
+        frame.dutyA = out.duties.a;
+        frame.dutyB = out.duties.b;
+    }
+    frame.errorTenthsMm = static_cast<int16_t>(std::lround(out.errorMm * 10.0f));
+    frame.vbatMv = static_cast<uint16_t>(std::lround(in.vbat * 1000.0f));
+    frame.confidencePct = static_cast<uint8_t>(std::lround(out.confidence * 100.0f));
+    frame.phase = static_cast<uint8_t>(out.racePhase);
+    frame.flags = (out.lost ? 1 : 0) | (out.crossing ? 2 : 0) | (out.rightMark ? 4 : 0) |
+                  (state == RobotState::ERROR ? 8 : 0) | (state == RobotState::FINISHED ? 16 : 0);
+    const auto model = trackModel.update(frame.sensor, frame.rpmL, frame.rpmR,
+                                         frame.errorTenthsMm, frame.confidencePct);
+    frame.modelLabel = model.label;
+    frame.modelConfidencePct = model.confidencePct;
+    raceTrace.capture(frame);
+}
+
+static void printRaceTrace(const RaceTraceFrame* frames, uint32_t size, uint32_t dropped) {
+    Serial.printf("# LFR_TRACE_V1 frames=%lu dropped=%lu\n",
+                  static_cast<unsigned long>(size), static_cast<unsigned long>(dropped));
+    Serial.println(RACE_TRACE_COLUMNS);
+    char row[180];
+    for (uint32_t i = 0; i < size; ++i) {
+        if (formatRaceTraceRow(row, sizeof(row), frames[i])) Serial.print(row);
+    }
+    Serial.println("# END_LFR_TRACE");
+}
+#endif
+
 // ═══ Task control — core 1, 500 Hz ═════════════════════════════════════════
 static void taskControl(void*) {
     RobotConfig cfg;
@@ -155,8 +220,16 @@ static void taskControl(void*) {
     int statusTick = 0;
     int overruns = 0;
     uint16_t ovrMax = 0;
+    uint32_t previousExecUs = 0;
+    StatusFrame laps{};
     int raw[SENSOR_COUNT] = {};
     ControlOutputs out{};
+    bool bridgeEnabled = false;
+    uint32_t stopStartedMs = 0;
+#ifdef LFR_ESP32S3
+    bool capturing = false;
+    uint32_t traceStartUs = 0;
+#endif
 
     for (;;) {
         vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(LOOP_PERIOD_US / 1000));
@@ -165,7 +238,7 @@ static void taskControl(void*) {
         prevUs = t0;
         const uint32_t nowMs = millis();
 
-        if (g_cfgBox.fetch(cfg, cfgSeen)) {
+        if ((!cfg.hw.lock || !sm.isActive()) && g_cfgBox.fetch(cfg, cfgSeen)) {
             control.applyConfig(cfg);
             velL.setPprX4(cfg.hw.pprL);
             velR.setPprX4(cfg.hw.pprR);
@@ -176,13 +249,28 @@ static void taskControl(void*) {
             battery.update(analogReadMilliVolts(PIN_VBAT_ADC), 0.1f, nowMs, cfg.hw);
         }
 
-        SmInputs in;
-        in.calibrationValid = calibration.isValid();
-        in.batteryOk = battery.hasReading() && battery.volts() >= cfg.hw.vcut;
-        in.encoderCalOpen = velL.isCalibrating() || velR.isCalibrating();
+        const auto readInterlocks = [&cfg]() {
+            SmInputs current;
+            current.calibrationValid = calibration.isValid();
+            current.batteryOk = battery.hasReading() && battery.volts() >= cfg.hw.vcut;
+            current.encoderCalOpen = velL.isCalibrating() || velR.isCalibrating() ||
+                                     !encL.ready() || !encR.ready();
+#ifdef LFR_ESP32S3
+            current.encoderCalOpen = current.encoderCalOpen || raceTrace.exporting() ||
+                                     traceCompleted.load() != traceHandled.load();
+#endif
+            return current;
+        };
+        SmInputs in = readInterlocks();
 
         ControlMsg msg;
-        while (xQueueReceive(g_ctlQueue, &msg, 0) == pdTRUE) applyRequest(msg, sm, in, nowMs);
+        for (int remaining = 4; remaining > 0 && xQueueReceive(g_ctlQueue, &msg, 0) == pdTRUE;
+             --remaining) {
+            if (!cfg.hw.lock || !sm.isActive()) {
+                applyRequest(msg, sm, in, nowMs);
+                in = readInterlocks();
+            }
+        }
 
         const ButtonEvent be = button.update(digitalRead(PIN_BTN_START) == LOW, nowMs);
         if (be == ButtonEvent::PRESS) sm.handle(SmEvent::BTN_PRESS, in, nowMs);
@@ -190,8 +278,8 @@ static void taskControl(void*) {
         if (be == ButtonEvent::LONG) sm.handle(SmEvent::BTN_LONG, in, nowMs);
 
         sensors.readAll(raw);
-        velL.update(dtUs);  // sempre: drena o delta mesmo parado
-        velR.update(dtUs);
+        const int32_t deltaL = velL.update(dtUs);
+        const int32_t deltaR = velR.update(dtUs);
 
         if (sm.state() == RobotState::CALIBRATING) {
             if (prevState != RobotState::CALIBRATING) calibration.reset();
@@ -208,49 +296,93 @@ static void taskControl(void*) {
             }
         }
 
-        if (sm.tick(nowMs, cfg.tune.startMs)) {
-            control.start(raw, velL.getRPM(), velR.getRPM());
+        if (sm.state() == RobotState::ARMED) {
+            in = readInterlocks();
+            if (!in.batteryOk) sm.handle(SmEvent::BATTERY_LOW, in, nowMs);
+            if (in.encoderCalOpen || !in.calibrationValid) {
+                sm.handle(SmEvent::CMD_STOP, in, nowMs);
+            }
         }
 
+        if (sm.tick(nowMs, cfg.tune.startMs)) {
+#ifdef LFR_ESP32S3
+            capturing = cfg.hw.trace && raceTrace.start();
+            traceStartUs = t0;
+            trackModel.reset();
+            if (!capturing && raceTrace.exporting()) sm.handle(SmEvent::CMD_STOP, in, nowMs);
+#endif
+            if (sm.motorsEnabled()) {
+                control.start(raw, velL.getRPM(), velR.getRPM());
+                motors.standby(false);
+                bridgeEnabled = true;
+            }
+        }
+
+        ControlInputs ci;
+        ci.raw = raw;
+        ci.rpmL = velL.getRPM();
+        ci.rpmR = velR.getRPM();
+        ci.vbat = battery.volts();
+        ci.dtS = static_cast<float>(dtUs) * 1e-6f;
+        ci.deltaL = deltaL;
+        ci.deltaR = deltaR;
         if (sm.state() == RobotState::RUNNING) {
-            ControlInputs ci;
-            ci.raw = raw;
-            ci.rpmL = velL.getRPM();
-            ci.rpmR = velR.getRPM();
-            ci.vbat = battery.volts();
-            ci.dtS = static_cast<float>(dtUs) * 1e-6f;
             out = control.step(ci);
-            motors.setSpeed(MotorId::A, out.duties.a);
-            motors.setSpeed(MotorId::B, out.duties.b);
             if (out.lostTimeout) sm.handle(SmEvent::LINE_LOST_TIMEOUT, in, nowMs);
-            if (out.encoderFault) sm.handle(SmEvent::ENCODER_FAULT, in, nowMs);
+            if (out.encoderFault || !encL.ready() || !encR.ready()) {
+                sm.handle(SmEvent::ENCODER_FAULT, in, nowMs);
+            }
             if (battery.isLow()) sm.handle(SmEvent::BATTERY_LOW, in, nowMs);
+            if (out.racePhase == RacePhase::Fault) sm.handle(SmEvent::RACE_FAULT, in, nowMs);
+            if (out.racePhase == RacePhase::Done && sm.handle(SmEvent::RACE_DONE, in, nowMs)) {
+                laps.lap = static_cast<float>(out.lapMs) / 1000.0f;
+                for (int i = 4; i > 0; --i) laps.laps[i] = laps.laps[i - 1];
+                laps.laps[0] = laps.lap;
+                laps.nLaps = std::min<uint8_t>(laps.nLaps + 1, 5);
+            }
         } else {
             out = ControlOutputs{};
         }
-
-        const uint32_t execUs = micros() - t0;
-        const uint16_t execClamped = static_cast<uint16_t>(std::min<uint32_t>(execUs, 65535));
-        ovrMax = std::max(ovrMax, execClamped);
-        overruns = (execUs > LOOP_PERIOD_US) ? overruns + 1 : 0;
-        if (overruns >= OVERRUN_LIMIT) {
-            sm.handle(SmEvent::LOOP_OVERRUN, in, nowMs);
-            overruns = 0;
+        if (sm.motorsEnabled()) {
+            motors.setSpeed(MotorId::A, out.duties.a);
+            motors.setSpeed(MotorId::B, out.duties.b);
+        } else if (bridgeEnabled) {
+            motors.stop();
+            if (prevState == RobotState::RUNNING) stopStartedMs = nowMs;
+            if (sm.state() == RobotState::FINISHED || nowMs - stopStartedMs >= ABORT_BRAKE_MS) {
+                motors.standby(true);
+                bridgeEnabled = false;
+            }
         }
-        if (!sm.motorsEnabled()) motors.stop();
+#ifdef LFR_ESP32S3
+        if (capturing) {
+            logRaceSample(raw, out, ci, t0 - traceStartUs, dtUs, previousExecUs, sm.state());
+            if (!sm.motorsEnabled()) {
+                raceTrace.finish();
+                traceCompleted.fetch_add(1);
+                capturing = false;
+            }
+        }
+#endif
 
         if (sm.state() != prevState || sm.error() != prevError) {
             annunciator.onState(sm.state(), sm.error(), nowMs);
         }
+#ifdef LFR_ESP32S3
+        if (!sm.isActive()) {
+            const uint8_t saved = archiveResult.exchange(0);
+            if (saved) annunciator.beep(saved == 1 ? 3 : 4, 65, 80, nowMs);
+        }
+#endif
         const Indication ind = annunciator.update(nowMs);
         digitalWrite(PIN_LED_STATUS, ind.led ? HIGH : LOW);
         ledcWrite(BUZZER_LEDC_CHANNEL, ind.buzzer ? 128 : 0);
 
         g_state.store(static_cast<uint8_t>(sm.state()));
-        g_telBox.post(buildTelemetry(raw, out, execUs, sm.state(), PWM_MAX));
+        g_telBox.post(buildTelemetry(raw, out, previousExecUs, sm.state(), PWM_MAX));
         if (++statusTick >= STATUS_EVERY) {
             statusTick = 0;
-            StatusFrame s;
+            StatusFrame s = laps;
             s.bat = battery.percent(cfg.hw.chem);
             s.vb = battery.volts();
             s.err = static_cast<uint8_t>(sm.error());
@@ -260,6 +392,17 @@ static void taskControl(void*) {
         }
         prevState = sm.state();
         prevError = sm.error();
+        previousExecUs = micros() - t0;
+        const uint16_t execClamped = static_cast<uint16_t>(std::min<uint32_t>(previousExecUs, 65535));
+        ovrMax = std::max(ovrMax, execClamped);
+        overruns = (previousExecUs > LOOP_PERIOD_US) ? overruns + 1 : 0;
+        if (overruns >= OVERRUN_LIMIT) {
+            if (sm.handle(SmEvent::LOOP_OVERRUN, in, nowMs)) {
+                motors.stop();
+                g_state.store(static_cast<uint8_t>(sm.state()));
+            }
+            overruns = 0;
+        }
     }
 }
 
@@ -347,6 +490,12 @@ static void taskComm(void*) {
 
 // ═══ Setup ═════════════════════════════════════════════════════════════════
 void setup() {
+#ifdef LFR_ESP32S3
+    Serial.begin(115200);
+    void* buffer = heap_caps_malloc(sizeof(RaceTraceFrame) * TRACE_FRAMES,
+                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (buffer) raceTrace.configure(new (buffer) RaceTraceFrame[TRACE_FRAMES], TRACE_FRAMES);
+#endif
     pinMode(PIN_BTN_START, INPUT_PULLUP);
     pinMode(PIN_LED_STATUS, OUTPUT);
     digitalWrite(PIN_LED_STATUS, LOW);
@@ -354,7 +503,6 @@ void setup() {
     ledcAttachPin(PIN_BUZZER, BUZZER_LEDC_CHANNEL);
     ledcWrite(BUZZER_LEDC_CHANNEL, 0);
 
-    SPI.begin(PIN_SPI_CLK, PIN_SPI_MISO, PIN_SPI_MOSI, PIN_SPI_CS);
     sensors.begin();
     motors.begin();
     encL.begin();
@@ -368,7 +516,7 @@ void setup() {
 
     RobotConfig cfg = robotcfg::factoryConfig();
     const ConfigStore::LoadReport rep = configStore.load(cfg);
-    g_cfgErr = !rep.hardwareOk || !rep.profileOk;
+    g_cfgErr = !rep.hardwareOk || !rep.profileOk || !encL.ready() || !encR.ready();
     g_liveCfg = cfg;
 
     CalibrationData cal{};
@@ -385,7 +533,32 @@ void setup() {
 }
 
 void loop() {
+#ifdef LFR_ESP32S3
+    const uint32_t completed = traceCompleted.load();
+    if (completed != traceHandled.load()) {
+        NvsWriteGuard guard(&g_nvs);
+        if (guard.acquired() && raceTrace.beginExport()) {
+            const bool saved = archiveRaceTrace(raceTrace);
+            raceTrace.endExport();
+            traceHandled.store(completed);
+            archiveResult.store(saved ? 1 : 2);
+        }
+    }
+    if (Serial.read() == 'd') {
+        NvsWriteGuard guard(&g_nvs);
+        if (guard.acquired()) {
+            if (raceTrace.beginExport()) {
+                printRaceTrace(raceTrace.data(), raceTrace.count(), raceTrace.dropped());
+                raceTrace.endExport();
+            } else if (!readRaceTraceArchive(printRaceTrace)) {
+                Serial.println("# LFR_TRACE unavailable");
+            }
+        }
+    }
+    vTaskDelay(pdMS_TO_TICKS(20));
+#else
     vTaskDelete(nullptr);  // o trabalho está nas tasks
+#endif
 }
 
 #endif  // NATIVE_BUILD

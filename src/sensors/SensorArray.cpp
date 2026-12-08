@@ -3,6 +3,7 @@
 #ifndef NATIVE_BUILD
 #include <Arduino.h>
 #include <SPI.h>
+#include "config.h"
 
 SensorArray::SensorArray(uint8_t csPin, uint32_t spiFreq, int count, Calibration& cal)
     : _csPin(csPin), _spiFreq(spiFreq), _count(count), _cal(cal) {}
@@ -10,7 +11,7 @@ SensorArray::SensorArray(uint8_t csPin, uint32_t spiFreq, int count, Calibration
 void SensorArray::begin() {
     pinMode(_csPin, OUTPUT);
     digitalWrite(_csPin, HIGH);
-    SPI.begin();
+    SPI.begin(PIN_SPI_CLK, PIN_SPI_MISO, PIN_SPI_MOSI, _csPin);
 }
 
 uint16_t SensorArray::_readChannel(uint8_t channel) {

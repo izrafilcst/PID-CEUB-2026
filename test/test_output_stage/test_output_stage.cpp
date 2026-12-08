@@ -65,6 +65,16 @@ void test_output_stage_non_finite_command_is_zero() {
     TEST_ASSERT_EQUAL_INT(0, d.b);
 }
 
+void test_output_stage_race_caps_average_motor_voltage_and_keeps_steering_ratio() {
+    tune.vcomp = 0;
+    const MotorDuties high = out.compute(1.0f, 0.5f, 8.4f, hw, tune, 6.0f);
+    TEST_ASSERT_INT_WITHIN(1, 731, high.a);
+    TEST_ASSERT_INT_WITHIN(1, 365, high.b);
+    const MotorDuties unmeasured = out.compute(1.0f, 0.5f, NAN, hw, tune, 6.0f);
+    TEST_ASSERT_EQUAL_INT(0, unmeasured.a);
+    TEST_ASSERT_EQUAL_INT(0, unmeasured.b);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_output_stage_passthrough_without_compensation);
@@ -75,5 +85,6 @@ int main() {
     RUN_TEST(test_output_stage_inverts_each_side);
     RUN_TEST(test_output_stage_swaps_channels);
     RUN_TEST(test_output_stage_non_finite_command_is_zero);
+    RUN_TEST(test_output_stage_race_caps_average_motor_voltage_and_keeps_steering_ratio);
     return UNITY_END();
 }

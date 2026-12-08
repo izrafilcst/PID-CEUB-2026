@@ -9,6 +9,9 @@ void Annunciator::onState(RobotState state, ErrorCode error, uint32_t nowMs) {
         case RobotState::READY:
             beep(1, 80, 0, nowMs);
             break;
+        case RobotState::FINISHED:
+            beep(2, 80, 100, nowMs);
+            break;
         case RobotState::ERROR:
             beep(static_cast<uint8_t>(error), 120, 120, nowMs);
             break;
@@ -40,6 +43,7 @@ bool Annunciator::_led(uint32_t nowMs) const {
         case RobotState::READY:       return true;
         case RobotState::ARMED:       return (t / 50) % 2 == 0;
         case RobotState::RUNNING:     return false;
+        case RobotState::FINISHED:    return true;
         case RobotState::ERROR: {
             const uint32_t n = static_cast<uint32_t>(_error);
             const uint32_t phase = t % (n * 400 + 1200);

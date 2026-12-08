@@ -9,6 +9,7 @@ namespace {
 using FT = FieldType;
 
 #define HW_KEY(k, t, mn, mx) {#k, "hw", t, mn, mx, true, false, offsetof(HardwareConfig, k)}
+#define GEOM_KEY(name, k, mn, mx) {name, "geom", FT::F32, mn, mx, true, false, offsetof(HardwareConfig, k)}
 #define TP_KEY(k, g, t, mn, mx, live) {#k, g, t, mn, mx, false, live, offsetof(TuningProfile, k)}
 
 const KeyInfo KEYS[] = {
@@ -21,10 +22,18 @@ const KeyInfo KEYS[] = {
     HW_KEY(sinv,  FT::U8, 0.0f, 1.0f),
     HW_KEY(chem,  FT::U8, 0.0f, 1.0f),
     HW_KEY(lock,  FT::U8, 0.0f, 1.0f),
+    HW_KEY(trace, FT::U8, 0.0f, 1.0f),
     HW_KEY(vcut,  FT::F32, 5.6f, 7.6f),
     HW_KEY(vbk,   FT::F32, 0.8f, 1.2f),
     HW_KEY(pprL,  FT::F32, ENCODER_PPR_X4_MIN, ENCODER_PPR_X4_MAX),
     HW_KEY(pprR,  FT::F32, ENCODER_PPR_X4_MIN, ENCODER_PPR_X4_MAX),
+    GEOM_KEY("barOfs", barOffset,  0.0f,   30.0f),
+    GEOM_KEY("barAdv", barAhead,  40.0f,  140.0f),
+    GEOM_KEY("wheelMm", wheelMm,  15.0f,   80.0f),
+    GEOM_KEY("frontMm", frontMm,  40.0f,  220.0f),
+    GEOM_KEY("rearMm", rearMm,    15.0f,  200.0f),
+    GEOM_KEY("decMmS2", decMmS2, 100.0f, 4000.0f),
+    GEOM_KEY("lapMax", lapMax,  300.0f, 65000.0f),
     TP_KEY(kp,      "pid",  FT::F32, 0.0f,   20.0f,   true),
     TP_KEY(ki,      "pid",  FT::F32, 0.0f,   50.0f,   true),
     TP_KEY(kd,      "pid",  FT::F32, 0.0f,   2.0f,    true),
@@ -45,6 +54,7 @@ const KeyInfo KEYS[] = {
 };
 
 #undef HW_KEY
+#undef GEOM_KEY
 #undef TP_KEY
 
 constexpr size_t KEY_COUNT = sizeof(KEYS) / sizeof(KEYS[0]);
@@ -90,7 +100,13 @@ void writeField(RobotConfig& cfg, const KeyInfo& k, float value) {
 
 }  // namespace
 
-HardwareConfig factoryHardware() { return HardwareConfig{}; }
+HardwareConfig factoryHardware() {
+    HardwareConfig hw{};
+#ifdef LFR_ESP32S3
+    hw.lock = 1;
+#endif
+    return hw;
+}
 
 TuningProfile factoryProfile(uint8_t index) {
     static constexpr float VMAX[PROFILE_COUNT] = {0.35f, 0.50f, 0.70f};
@@ -145,7 +161,8 @@ bool validate(const RobotConfig& cfg) {
         const float v = readField(cfg, k);
         if (!std::isfinite(v) || v < k.min || v > k.max) return false;
     }
-    return cfg.tune.vmin <= cfg.tune.vmax && cfg.profile < PROFILE_COUNT;
+    return cfg.tune.vmin <= cfg.tune.vmax && cfg.profile < PROFILE_COUNT &&
+           cfg.hw.frontMm >= cfg.hw.barAhead;
 }
 
 }  // namespace robotcfg

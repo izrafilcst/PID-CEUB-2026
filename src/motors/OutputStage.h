@@ -19,7 +19,8 @@ public:
     explicit OutputStage(int pwmMax) : _pwmMax(pwmMax) {}
 
     MotorDuties compute(float uLeft, float uRight, float vbat,
-                        const HardwareConfig& hw, const TuningProfile& tune) const;
+                        const HardwareConfig& hw, const TuningProfile& tune,
+                        float motorVoltageLimit = 0.0f) const;
 
 private:
     int _pwmMax;

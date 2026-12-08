@@ -21,7 +21,7 @@ public:
 
     MotorDriver(const Config& configA, const Config& configB, uint8_t stbyPin);
 
-    void begin();
+    void begin();                           // inicializa com STBY baixo
     void setSpeed(MotorId motor, int pwm);   // pwm: -1023..+1023 (negativo = reverso)
     void brake(MotorId motor);
     void coast(MotorId motor);

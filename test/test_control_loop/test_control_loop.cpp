@@ -238,6 +238,61 @@ void test_control_loop_pwm_mode_never_raises_encoder_fault() {
     TEST_ASSERT_TRUE(high);  // o duty alto existiu: só o modo impede o disparo
 }
 
+void test_control_loop_s3_uses_shifted_bar_and_stops_on_a_stale_sample() {
+    const int shiftedCenter[8] = {150, 0, 500, 1000, 1000, 1000, 1000, 1000};
+    ControlLoop race(*cal, PWM_MAX, true);
+    race.start(shiftedCenter, 0.0f, 0.0f);
+    const ControlOutputs observed = race.step(in(shiftedCenter));
+    TEST_ASSERT_FALSE(observed.lost);
+    TEST_ASSERT_FLOAT_WITHIN(0.02f, 0.0f, observed.error);
+    const ControlOutputs stale = race.step(in(shiftedCenter, 300.0f, 300.0f, 0.012f));
+    TEST_ASSERT_EQUAL_INT(RacePhase::Fault, stale.racePhase);
+    TEST_ASSERT_EQUAL_INT(0, stale.duties.a);
+    TEST_ASSERT_EQUAL_INT(0, stale.duties.b);
+}
+
+void test_control_loop_s3_detects_one_encoder_stalled_at_launch_duty() {
+    const int shiftedCenter[8] = {150, 0, 500, 1000, 1000, 1000, 1000, 1000};
+    ControlLoop race(*cal, PWM_MAX, true);
+    race.start(shiftedCenter, 0.0f, 0.0f);
+    ControlInputs sample = in(shiftedCenter, 0.0f, 190.0f);
+    sample.deltaR = 3;
+    bool flagged = false;
+    for (int i = 0; i < 250; ++i) flagged = flagged || race.step(sample).encoderFault;
+    TEST_ASSERT_TRUE(flagged);
+}
+
+void test_control_loop_s3_replays_a_complete_marked_attempt() {
+    const int line[8] = {150, 0, 500, 1000, 1000, 1000, 1000, 1000};
+    const int mark[8] = {150, 0, 500, 1000, 1000, 1000, 1000, 0};
+    cfg.hw.lock = 1;
+    ControlLoop race(*cal, PWM_MAX, true);
+    race.applyConfig(cfg);
+    race.start(line, 0.0f, 0.0f);
+    const auto frames = [&](const int* samples, int count, bool moving = true) {
+        ControlInputs sample = in(samples, moving ? 140.0f : 0.0f, moving ? 140.0f : 0.0f);
+        sample.deltaL = sample.deltaR = moving ? 3 : 0;
+        ControlOutputs output;
+        for (int i = 0; i < count; ++i) output = race.step(sample);
+        return output;
+    };
+    TEST_ASSERT_EQUAL_INT(RacePhase::SeekStart, frames(line, 600).racePhase);
+    frames(mark, 30);
+    TEST_ASSERT_EQUAL_INT(RacePhase::Following, frames(line, 280).racePhase);
+    frames(mark, 30);
+    TEST_ASSERT_EQUAL_INT(RacePhase::Approach, frames(line, 45).racePhase);
+    for (int i = 0; i < 850; ++i) {
+        if (frames(line, 1).racePhase == RacePhase::Hold) break;
+    }
+    const ControlOutputs holding = frames(line, 999, false);
+    TEST_ASSERT_EQUAL_INT(RacePhase::Hold, holding.racePhase);
+    TEST_ASSERT_EQUAL_INT(0, holding.duties.a);
+    TEST_ASSERT_EQUAL_INT(0, holding.duties.b);
+    const ControlOutputs complete = frames(line, 1, false);
+    TEST_ASSERT_EQUAL_INT(RacePhase::Done, complete.racePhase);
+    TEST_ASSERT_GREATER_THAN_UINT32(0, complete.lapMs);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_control_loop_centered_line_drives_straight_at_vmax);
@@ -257,5 +312,8 @@ int main() {
     RUN_TEST(test_control_loop_cascade_zero_rpm_raises_encoder_fault);
     RUN_TEST(test_control_loop_encoder_fault_needs_continuous_condition);
     RUN_TEST(test_control_loop_pwm_mode_never_raises_encoder_fault);
+    RUN_TEST(test_control_loop_s3_uses_shifted_bar_and_stops_on_a_stale_sample);
+    RUN_TEST(test_control_loop_s3_detects_one_encoder_stalled_at_launch_duty);
+    RUN_TEST(test_control_loop_s3_replays_a_complete_marked_attempt);
     return UNITY_END();
 }

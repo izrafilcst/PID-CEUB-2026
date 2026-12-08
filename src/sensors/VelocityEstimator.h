@@ -28,8 +28,8 @@ public:
     // Carrega PPR persistido (ou usa default). Chamar uma vez no setup.
     void begin();
 
-    // Atualiza o RPM dado o intervalo desde a última chamada, em MICROSSEGUNDOS (F-06).
-    void update(uint32_t dtUs);
+    // Atualiza o RPM e devolve a mesma amostra de pulsos para a odometria.
+    int32_t update(uint32_t dtUs);
 
     /** Applies a new effective PPR (x4, output shaft). Not persisted. False if insane. */
     bool setPprX4(float pprX4);

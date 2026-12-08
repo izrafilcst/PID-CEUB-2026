@@ -78,6 +78,13 @@ void test_encoder_direction_matches_last_pulse() {
     TEST_ASSERT_EQUAL_INT8(-1, enc->getDirection());
 }
 
+void test_pcnt_delta_survives_positive_and_negative_limits() {
+    TEST_ASSERT_EQUAL_INT32(5, encoder_detail::pcntDelta(3, 29998));
+    TEST_ASSERT_EQUAL_INT32(-5, encoder_detail::pcntDelta(-3, -29998));
+    TEST_ASSERT_EQUAL_INT32(7, encoder_detail::pcntDelta(3, -4));
+    TEST_ASSERT_EQUAL_INT32(-7, encoder_detail::pcntDelta(-4, 3));
+}
+
 // ─── 9. Symmetric: avançar 100 + recuar 100 = 0 ────────────────────────────
 void test_encoder_symmetric_forward_reverse() {
     // 25 períodos completos para frente (4 transições cada)
@@ -108,6 +115,7 @@ int main(int, char**) {
     RUN_TEST(test_encoder_getDelta_returns_change_since_last_call);
     RUN_TEST(test_encoder_getDelta_preserves_total_count);
     RUN_TEST(test_encoder_direction_matches_last_pulse);
+    RUN_TEST(test_pcnt_delta_survives_positive_and_negative_limits);
     RUN_TEST(test_encoder_symmetric_forward_reverse);
     return UNITY_END();
 }

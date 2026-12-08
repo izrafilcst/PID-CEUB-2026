@@ -20,6 +20,14 @@ struct HardwareConfig {
     float   vbk   = 1.0f;    ///< correção da leitura de tensão
     float   pprL  = 600.0f;  ///< contagens ×4 por volta do eixo de saída
     float   pprR  = 600.0f;
+    float   barOffset = 25.0f;   ///< centro da barra em mm, positivo para a direita
+    float   barAhead = 85.0f;    ///< avanço do QTR em mm desde o eixo motriz
+    float   wheelMm = 40.9f;     ///< diâmetro efetivo, medir sob carga
+    float   frontMm = 100.0f;    ///< balanços em relação ao eixo, com margem de montagem
+    float   rearMm = 85.0f;
+    float   decMmS2 = 650.0f;    ///< desaceleração disponível medida em mm/s²
+    float   lapMax = 65000.0f;   ///< limite de avanço entre as marcas, em mm
+    uint8_t trace = 1;          ///< captura e arquiva a última tentativa do S3
 };
 
 struct TuningProfile {
@@ -67,8 +75,8 @@ struct KeyInfo {
     size_t      offset;     ///< offsetof inside its struct
 };
 
-constexpr const char* GROUPS[] = {"hw", "pid", "vel", "spd", "misc"};
-constexpr size_t GROUP_COUNT = 5;
+constexpr const char* GROUPS[] = {"hw", "geom", "pid", "vel", "spd", "misc"};
+constexpr size_t GROUP_COUNT = sizeof(GROUPS) / sizeof(GROUPS[0]);
 
 HardwareConfig factoryHardware();
 /** 0 "seguro" (vmax 0.35), 1 "treino" (0.50), 2 "corrida" (0.70). Others → profile 0. */

@@ -20,6 +20,7 @@ static constexpr uint32_t STEP_MS = 1500;
 void setup() {
     Serial.begin(115200);
     motors.begin();
+    motors.standby(false);
     stepStart = millis();
     Serial.println("Motor smoke test started");
 }
