@@ -91,7 +91,7 @@ ControlOutputs ControlLoop::step(const ControlInputs& in) {
         out.rightMark = r.track.rightMark;
         out.speedLimitMmS = action.speedLimitMmS;
         out.lapMs = action.lapMs;
-        if (action.stop || speed > action.speedLimitMmS) {
+        if (action.stop || action.speedLimitMmS <= 0.0f || speed > action.speedLimitMmS) {
             _previousBase = 0.0f;
             _speed.reset(0.0f);
             return out;

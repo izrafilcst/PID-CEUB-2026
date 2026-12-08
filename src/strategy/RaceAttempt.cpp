@@ -112,6 +112,7 @@ RaceAction RaceAttempt::update(const RaceSample& sample) {
     switch (_phase) {
         case RacePhase::SeekStart:
             limit = std::min(limit, SEEK_SPEED_MM_S);
+            if (!sample.lineValid) limit = 0.0f;
             if (_finishPulse(sample)) {
                 _launchMs = _markStartMs + (_markEndMs - _markStartMs) / 2;
                 _launchProgress = _progress - _afterMarkMm - _markWidth * 0.5f;

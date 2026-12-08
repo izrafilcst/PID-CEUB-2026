@@ -251,6 +251,16 @@ void test_control_loop_s3_uses_shifted_bar_and_stops_on_a_stale_sample() {
     TEST_ASSERT_EQUAL_INT(0, stale.duties.b);
 }
 
+void test_control_loop_s3_requires_a_visible_line_at_departure() {
+    ControlLoop race(*cal, PWM_MAX, true);
+    race.start(NO_LINE, 0.0f, 0.0f);
+    for (int i = 0; i < 10; ++i) {
+        const ControlOutputs attempt = race.step(in(NO_LINE));
+        TEST_ASSERT_EQUAL_INT(0, attempt.duties.a);
+        TEST_ASSERT_EQUAL_INT(0, attempt.duties.b);
+    }
+}
+
 void test_control_loop_s3_detects_one_encoder_stalled_at_launch_duty() {
     const int shiftedCenter[8] = {150, 0, 500, 1000, 1000, 1000, 1000, 1000};
     ControlLoop race(*cal, PWM_MAX, true);
@@ -313,6 +323,7 @@ int main() {
     RUN_TEST(test_control_loop_encoder_fault_needs_continuous_condition);
     RUN_TEST(test_control_loop_pwm_mode_never_raises_encoder_fault);
     RUN_TEST(test_control_loop_s3_uses_shifted_bar_and_stops_on_a_stale_sample);
+    RUN_TEST(test_control_loop_s3_requires_a_visible_line_at_departure);
     RUN_TEST(test_control_loop_s3_detects_one_encoder_stalled_at_launch_duty);
     RUN_TEST(test_control_loop_s3_replays_a_complete_marked_attempt);
     return UNITY_END();
